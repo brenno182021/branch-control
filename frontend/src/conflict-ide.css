@@ -1,0 +1,6 @@
+.conflict-ide{margin:14px 0;padding:14px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.conflict-ide-actions{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.conflict-ide-actions label{min-width:180px;max-width:260px;flex:1}
+.conflict-ide-actions button{min-height:41px}
+.conflict-ide-error button{margin-top:8px}
+@media(max-width:560px){.conflict-ide-actions label{max-width:none;flex-basis:100%}}

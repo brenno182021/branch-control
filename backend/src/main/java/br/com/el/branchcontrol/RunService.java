@@ -179,6 +179,63 @@ public class RunService implements AutoCloseable {
         return store.log(id);
     }
     public record PushPreview(String runId, String remote, String targetBranch, String head) {}
+    public record ConflictContext(Path repository, Path file) {}
+
+    private <T> T withIdeConflict(String id,Actor actor,java.util.function.BiFunction<Execution,ConflictContext,T> action) {
+        Execution run=ownedRealRun(id,actor);
+        if(!run.view(false).state().equals("CONFLICT"))throw AppException.conflict("A execução não possui um conflito real em andamento.");
+        Path repo=git.resolveRepository(run.plan.repositoryPath());
+        ReentrantLock lock=git.lock(repo);
+        if(!lock.tryLock())throw AppException.conflict("Há uma operação em andamento neste repositório.");
+        try {
+            for(Execution other:runs.values()) {
+                if(other.id.equals(run.id) || other.simulation || !other.view(false).state().equals("CONFLICT") ||
+                        !Instant.parse(other.startedAt).isAfter(Instant.parse(run.startedAt)))continue;
+                try {
+                    if(Path.of(other.plan.repositoryPath()).toRealPath().equals(repo))
+                        throw AppException.conflict("Existe uma execução real em conflito mais recente para este repositório. Selecione a execução atual.");
+                }catch(IOException ex){ /* A removed historical checkout cannot own this conflict. */ }
+            }
+            validateContinuation(run,actor,Permissions.APPLY,false);
+            var conflicts=run.view(false).commits().stream().filter(commit->commit.state().equals("CONFLICT")).toList();
+            var head=git.runner().run(repo,"rev-parse","--verify","CHERRY_PICK_HEAD");
+            if(conflicts.size()!=1 || !git.operation(repo).equals("CHERRY_PICK_HEAD") || head.code()!=0 ||
+                    !conflicts.get(0).hash().equals(head.output().strip()))
+                throw AppException.conflict("O conflito foi resolvido, cancelado ou alterado. Confira git status no servidor.");
+            Path first=null;
+            String names=git.runner().require(repo,"diff","--name-only","--diff-filter=U","-z").output();
+            if(names.isEmpty())throw AppException.conflict("Não há arquivos pendentes de resolução. Confira git status e finalize o cherry-pick no servidor.");
+            for(String name:names.split("\\x00")) {
+                if(name.isEmpty())continue;
+                Path file=repo.resolve(name).normalize();
+                if(!file.startsWith(repo))throw AppException.conflict("O arquivo em conflito está fora do repositório.");
+                if(!Files.exists(file,LinkOption.NOFOLLOW_LINKS))continue;
+                try {
+                    Path real=file.toRealPath();
+                    if(!real.startsWith(repo))throw AppException.conflict("O arquivo em conflito aponta para fora do repositório.");
+                    if(first==null && Files.isRegularFile(real))first=real;
+                }catch(IOException ex){throw AppException.conflict("Não foi possível acessar o arquivo em conflito no servidor.");}
+            }
+            return action.apply(run,new ConflictContext(repo,first));
+        }finally{lock.unlock();}
+    }
+    public LocalIdeService.Options ideOptions(String id,Actor actor,LocalIdeService ide) {
+        return withIdeConflict(id,actor,(run,context)->ide.options(context));
+    }
+    public void openIde(String id,Actor actor,String selected,LocalIdeService ide) {
+        withIdeConflict(id,actor,(run,context)->{
+            if(!List.of("intellij","eclipse","vscode").contains(selected))throw AppException.bad("Selecione uma IDE disponível.");
+            run.log("IDE SOLICITADA: "+selected+" por "+actor.username());
+            try {
+                ide.open(selected,context);
+                run.log("IDE: solicitação de abertura enviada para "+selected+" na sessão do servidor.");
+            }catch(RuntimeException ex){
+                run.log("IDE: abertura não confirmada para "+selected+". Confira a configuração e a sessão do servidor.");
+                throw ex;
+            }
+            return null;
+        });
+    }
 
     private Execution ownedRealRun(String id, Actor actor) {
         Execution run = require(id, actor);

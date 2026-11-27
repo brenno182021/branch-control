@@ -32,6 +32,7 @@ class AuthIntegrationTest {
         registry.add("spring.datasource.username", DATABASE.source::getUsername);
         registry.add("spring.datasource.password", DATABASE.source::getPassword);
         registry.add("branch-control.assistant.enabled", () -> "false");
+        registry.add("branch-control.ide.enabled", () -> "false");
     }
     @Autowired MockMvc mvc;
     @Autowired UsersStore users;
@@ -67,6 +68,7 @@ class AuthIntegrationTest {
         mvc.perform(get("/assets/app.js")).andExpect(status().isOk());
         mvc.perform(api(get("/api/reports.pdf"))).andExpect(status().isUnauthorized());
         mvc.perform(api(get("/api/runs"))).andExpect(status().isUnauthorized());
+        mvc.perform(api(get("/api/runs/unknown/ide-options"))).andExpect(status().isUnauthorized());
         mvc.perform(api(get("/api/assistant/status"))).andExpect(status().isUnauthorized());
         mvc.perform(api(get("/api/admin/users"))).andExpect(status().isUnauthorized());
         mvc.perform(api(post("/api/auth/setup")).contentType("application/json").content("{}"))
@@ -80,6 +82,13 @@ class AuthIntegrationTest {
         var setup = postAs(first, "/api/auth/setup", setupBody, 200);
         assertNotEquals(oldSession, setup.getRequest().getSession().getId());
         Client admin = session((MockHttpSession) setup.getRequest().getSession());
+        mvc.perform(api(get("/api/runs/unknown/ide-options")).session(admin.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.available").value(false))
+                .andExpect(jsonPath("$.ides").isEmpty());
+        mvc.perform(api(post("/api/runs/unknown/ide")).session(admin.session()).contentType("application/json")
+                .content("{\"ide\":\"vscode\"}"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CSRF"));
+        postAs(admin, "/api/runs/unknown/ide", Map.of("ide", "vscode"), 503);
         mvc.perform(api(get("/api/assistant/status")).session(admin.session()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(false));
         mvc.perform(api(post("/api/assistant/chat")).session(admin.session()).contentType("application/json")

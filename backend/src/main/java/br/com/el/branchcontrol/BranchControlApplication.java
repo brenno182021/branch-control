@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 
 @SpringBootApplication
-@EnableConfigurationProperties({AppProperties.class, AssistantProperties.class})
+@EnableConfigurationProperties({AppProperties.class, AssistantProperties.class, IdeProperties.class})
 public class BranchControlApplication {
     public static void main(String[] args) {
         SpringApplication.run(BranchControlApplication.class, args);

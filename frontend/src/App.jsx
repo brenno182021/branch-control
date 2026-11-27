@@ -4,6 +4,7 @@ import {request, downloadText} from './api.js';
 import {displayState, formatDate, isActiveRun, localDate, selectedInPlanOrder, toggleVisible, planMatchesContext, conflictGuidance} from './helpers.js';
 import {completeRun, keepPendingSelection, canOfferPush, sendConfirmedPush} from './run-completion.js';
 import AssistantChat from './AssistantChat.jsx';
+import ConflictIde from './ConflictIde.jsx';
 
 function BranchIcon() {
   return <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -319,6 +320,7 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
         {conflictHelp && <div className="conflict-help"><strong>{conflictHelp.title}</strong>
           <p>{conflictHelp.introduction}</p>
           {conflictHelp.repositoryPath && <p>Pasta no servidor: <code>{conflictHelp.repositoryPath}</code></p>}
+          <ConflictIde run={run} user={user} environment={environment} disabled={locked}/>
           <ol>{conflictHelp.steps.map(step=><li key={step}>{step}</li>)}</ol>
           {conflictHelp.commands.length>0 && <pre>{conflictHelp.commands.join('\n')}</pre>}
           {conflictHelp.abortCommand && <p><code>{conflictHelp.abortCommand}</code> {conflictHelp.abortExplanation}</p>}</div>}

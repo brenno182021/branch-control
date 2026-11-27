@@ -197,6 +197,46 @@ A conta escolhida precisa ter acesso ao modelo baixado. Se mudar de conta, prepa
 | Contexto sem permissão ou prévia expirada | Selecione um ambiente permitido e atualize a prévia; o chat revalida os acessos |
 | Funciona conectado, mas não após reiniciar | Conta, disparador e ação da tarefa; acesso aos modelos e variáveis da conta |
 
+## Abrir a IDE para resolver conflitos no servidor Windows
+
+Durante um **conflito de aplicação real**, a tela pode mostrar a seleção **IDE no servidor** e o botão **Abrir na IDE**, com IntelliJ IDEA, Eclipse e/ou VS Code. A opção aparece para o responsável pela execução com permissão **Aplicar**, ou para o ADM, conforme as IDEs configuradas e o estado atual do repositório. O botão não aparece em simulações: a cópia temporária já foi descartada.
+
+### Configurar as IDEs
+
+1. Instale as IDEs desejadas no servidor e localize os executáveis. Não é necessário instalar as três.
+2. Edite `config/application.properties`, mantendo a conexão PostgreSQL. Habilite o recurso e preencha apenas os caminhos existentes na sua instalação. Use `/` nos caminhos, sem aspas:
+
+```properties
+branch-control.ide.enabled=true
+branch-control.ide.intellij-path=C:/Program Files/JetBrains/IntelliJ IDEA/bin/idea64.exe
+branch-control.ide.vscode-path=C:/Program Files/Microsoft VS Code/Code.exe
+branch-control.ide.eclipse-path=C:/eclipse/eclipse.exe
+branch-control.ide.eclipse-workspace=
+```
+
+Os caminhos acima são exemplos: a pasta do IntelliJ costuma incluir a versão, e o VS Code também pode estar instalado na pasta do usuário. Caminhos vazios ou inválidos não são oferecidos. São aceitos executáveis nativos `idea64.exe`/`idea.exe`, `Code.exe` e `eclipse.exe`; comandos `.bat`, `.cmd` e argumentos adicionais não são aceitos.
+
+3. Para o Eclipse, você pode informar em `branch-control.ide.eclipse-workspace` o caminho de um **workspace existente**, por exemplo `D:/desenvolvimento/eclipse`. O Branch Control não cria workspace e não exige colocar repositórios dentro da pasta do aplicativo. Se deixar vazio, o Eclipse usa sua escolha/padrão habitual. Quando necessário, importe os projetos existentes apontando para a pasta real do clone, sem copiá-los para outro local.
+4. Reinicie o Branch Control com `iniciar.bat` na sessão de área de trabalho da conta que utilizará a IDE. Alterar essas propriedades não exige recompilar. Em um serviço Windows ou tarefa executada sem sessão interativa, a IDE não pode ser exibida e o recurso fica indisponível. Para usar o botão numa sessão RDP, execute o Branch Control nessa própria sessão; ele abre a IDE na sessão em que o processo Java está rodando.
+
+### Usar durante um conflito
+
+No **próprio servidor**, abra diretamente [http://127.0.0.1:8087](http://127.0.0.1:8087) ou `http://localhost:8087`, entre com sua conta e selecione a execução em conflito. Escolha a IDE e clique em **Abrir na IDE**. IntelliJ e VS Code recebem a pasta do repositório; o Eclipse recebe um arquivo em conflito e, se configurado, seu workspace existente. O seletor só oferece IDEs válidas para a configuração atual. Se nenhum arquivo em conflito existir fisicamente, como em certos conflitos de exclusão, o Eclipse não é oferecido; IntelliJ e VS Code ainda podem abrir a pasta.
+
+O acesso de outros computadores pelo IP/nome do servidor **não mostra essa opção**. O mesmo vale ao usar a URL da rede no próprio servidor: use a URL local acima. As rotas de abertura também exigem conexão direta de loopback, sem cabeçalhos de proxy (`Forwarded` ou `X-Forwarded-*`). Não encaminhe essas rotas por proxy ou túnel local para permitir abertura a usuários remotos.
+
+A confirmação indica que a solicitação de abertura foi enviada; confira a janela na área de trabalho do servidor. Corrija os arquivos, marque-os como resolvidos e continue no terminal dessa mesma pasta:
+
+```bat
+git status
+git add caminho/do/arquivo
+git cherry-pick --continue
+```
+
+Depois gere uma nova prévia e siga a simulação exigida para sua conta. Abrir a IDE não resolve, continua, cancela ou envia commits automaticamente. A abertura fica registrada no log da execução. Se o conflito já tiver sido resolvido/cancelado, a branch ou o HEAD tiver mudado ou o acesso tiver sido revogado, a aplicação recusa a abertura e orienta a conferir o estado atual.
+
+Referências das IDEs: [IntelliJ pela linha de comando](https://www.jetbrains.com/help/idea/working-with-the-ide-features-from-command-line.html), [VS Code pela linha de comando](https://code.visualstudio.com/docs/configure/command-line) e [opções de execução do Eclipse](https://help.eclipse.org/latest/topic/org.eclipse.platform.doc.isv/reference/misc/runtime-options.html).
+
 ## Acesso pela rede
 
 A porta padrão é 8087. Os navegadores da rede devem acessar `http://IP_DO_SERVIDOR:8087`. Configure o firewall e HTTPS conforme sua rede. O filtro da aplicação aceita endereços locais/privados; não exponha o servidor diretamente à Internet.
