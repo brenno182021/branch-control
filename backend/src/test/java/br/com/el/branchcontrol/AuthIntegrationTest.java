@@ -31,6 +31,7 @@ class AuthIntegrationTest {
         registry.add("spring.datasource.url", DATABASE.source::getUrl);
         registry.add("spring.datasource.username", DATABASE.source::getUsername);
         registry.add("spring.datasource.password", DATABASE.source::getPassword);
+        registry.add("branch-control.assistant.enabled", () -> "false");
     }
     @Autowired MockMvc mvc;
     @Autowired UsersStore users;
@@ -66,6 +67,7 @@ class AuthIntegrationTest {
         mvc.perform(get("/assets/app.js")).andExpect(status().isOk());
         mvc.perform(api(get("/api/reports.pdf"))).andExpect(status().isUnauthorized());
         mvc.perform(api(get("/api/runs"))).andExpect(status().isUnauthorized());
+        mvc.perform(api(get("/api/assistant/status"))).andExpect(status().isUnauthorized());
         mvc.perform(api(get("/api/admin/users"))).andExpect(status().isUnauthorized());
         mvc.perform(api(post("/api/auth/setup")).contentType("application/json").content("{}"))
                 .andExpect(status().isForbidden());
@@ -78,6 +80,12 @@ class AuthIntegrationTest {
         var setup = postAs(first, "/api/auth/setup", setupBody, 200);
         assertNotEquals(oldSession, setup.getRequest().getSession().getId());
         Client admin = session((MockHttpSession) setup.getRequest().getSession());
+        mvc.perform(api(get("/api/assistant/status")).session(admin.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(false));
+        mvc.perform(api(post("/api/assistant/chat")).session(admin.session()).contentType("application/json")
+                .content("{\"message\":\"Como simular?\",\"history\":[]}"))
+                .andExpect(status().isForbidden());
+        postAs(admin, "/api/assistant/chat", Map.of("message", "Como simular?", "history", List.of()), 503);
         assertFalse(tools.jackson.databind.json.JsonMapper.builder().build().writeValueAsString(users.findByUsername("admin").orElseThrow()).contains("Teste-local-123"));
         postAs(admin, "/api/auth/setup", setupBody, 409);
         for (String name : List.of("dev", "outro", "teste")) {
@@ -114,6 +122,7 @@ class AuthIntegrationTest {
         String environmentId=json(remoteEnvironment).get("id").asText();
         var reportBody=Map.of("name","Consulta","repositoryPath",repo.toString(),"branchPatterns",List.of("origem","destino"),"permissions",List.of("REPORTS"),"userIds",List.of(testerId),"enabled",true);
         String reportEnvironment=json(postAs(admin,"/api/admin/environments",reportBody,200)).get("id").asText();
+        postAs(tester, "/api/assistant/chat", Map.of("message", "Explique o ambiente", "history", List.of(), "environmentId", environmentId), 403);
         postAs(tester,"/api/plans",Map.of("environmentId",environmentId,"sourceBranch","origem","targetBranch","destino","cutoff","2099-01-01"),403);
         postAs(dev,"/api/repositories/fetch",Map.of("environmentId",environmentId),403);
         postAs(dev,"/api/repositories/switch",Map.of("environmentId",environmentId,"targetBranch","destino"),403);
@@ -123,6 +132,7 @@ class AuthIntegrationTest {
         assertFalse(filtered.toString().contains("secret/deploy"));
         var preview = json(postAs(dev, "/api/plans", Map.of("environmentId",environmentId, "sourceBranch", "origem", "targetBranch", "destino", "cutoff", "2099-01-01"), 200));
         String id = preview.get("id").asText();
+        postAs(other, "/api/assistant/chat", Map.of("message", "Explique esta prévia", "history", List.of(), "planId", id), 404);
         var selection = Map.of("selectedHashes", List.of(hash), "simulation", false);
         postAs(other, "/api/plans/" + id + "/runs", selection, 404);
         postAs(dev, "/api/plans/" + id + "/runs", selection, 403);

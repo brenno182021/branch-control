@@ -88,6 +88,9 @@ footer { color: #99ae9d; }
 .dirty-details { background: #332c1c; color: #e5c78e; border-color: #625132; }
 .inline-warning { color: #edc18e; }
 .conflict-help { background: #3c2c1e; border-color: #745536; color: #efd1a6; }
+.conflict-help li { margin: 6px 0; }
+.conflict-help code { overflow-wrap: anywhere; }
+.conflict-help pre { padding: 12px; white-space: pre-wrap; background: #171a15; border-radius: 6px; }
 dialog { color: #e2eee3; background: #1d2c21; border-color: #4a664e; box-shadow: 0 20px 80px #00000080; }
 dialog::backdrop { background: #050c08bb; }
 dialog p { color: #b6c9af; }

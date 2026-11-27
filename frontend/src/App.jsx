@@ -1,8 +1,9 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {hasExactSimulation, hasPermission, isAdministrator} from './auth.js';
 import {request, downloadText} from './api.js';
-import {displayState, formatDate, isActiveRun, localDate, selectedInPlanOrder, toggleVisible, planMatchesContext} from './helpers.js';
+import {displayState, formatDate, isActiveRun, localDate, selectedInPlanOrder, toggleVisible, planMatchesContext, conflictGuidance} from './helpers.js';
 import {completeRun, keepPendingSelection, canOfferPush, sendConfirmedPush} from './run-completion.js';
+import AssistantChat from './AssistantChat.jsx';
 
 function BranchIcon() {
   return <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -146,6 +147,7 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
   const hashes = selectedInPlanOrder(plan?.commits || [], selected);
   const allVisible = visible.length > 0 && visible.every(commit => selected.has(commit.hash));
   const progress = new Map((run?.commits || []).map(commit => [commit.hash, commit]));
+  const conflictHelp = conflictGuidance(run);
   const targetActive = Boolean(repo && target && target === repo.currentBranch);
   const matchesContext = Boolean(environment && planMatchesContext(plan, repo, source, target, cutoff, environment));
   const inputChanged = Boolean(repo && path.trim() !== repo.path);
@@ -314,14 +316,18 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
           const offer=await request('/runs/'+run.id+'/push-preview');setConfirmation({kind:'push',...offer});
         })}>Enviar ao remoto (push)</button>}<label className="follow-label"><input type="checkbox" checked={followLog} onChange={event => setFollowLog(event.target.checked)}/>Seguir log</label>
           <button className="secondary small" disabled={!run || busy} onClick={() => act(async () => downloadText('branch-control-' + run.id + '.log', await request('/runs/' + run.id + '/log')))}>Baixar log</button></div></div>
-        {run?.state === 'CONFLICT' && <div className="conflict-help"><strong>A sequência foi interrompida por conflito.</strong>
-          <p>Resolva os arquivos na IDE, execute <code>git add caminho/do/arquivo</code> e <code>git cherry-pick --continue</code>. Depois gere outra prévia para os commits restantes.</p>
-          <p><code>git cherry-pick --abort</code> cancela somente o commit em andamento. Os anteriores já aplicados permanecem.</p></div>}
+        {conflictHelp && <div className="conflict-help"><strong>{conflictHelp.title}</strong>
+          <p>{conflictHelp.introduction}</p>
+          {conflictHelp.repositoryPath && <p>Pasta no servidor: <code>{conflictHelp.repositoryPath}</code></p>}
+          <ol>{conflictHelp.steps.map(step=><li key={step}>{step}</li>)}</ol>
+          {conflictHelp.commands.length>0 && <pre>{conflictHelp.commands.join('\n')}</pre>}
+          {conflictHelp.abortCommand && <p><code>{conflictHelp.abortCommand}</code> {conflictHelp.abortExplanation}</p>}</div>}
         <pre ref={logPanel} className="log-output" role="log" aria-label="Log da execução">{run ? run.lines.join('\n') : 'Aguardando uma simulação ou aplicação…'}</pre>
         {run && <div className="log-path"><span>Arquivo:</span><code>{run.logPath}</code></div>}
       </section>
       <footer><span>Branch Control · Ferramenta local</span><span>Datas em America/Sao_Paulo · Logs preservados no disco</span></footer>
     </main>
     <Confirmation value={confirmation} busy={busy} onCancel={() => setConfirmation(null)} onConfirm={confirm}/>
+    <AssistantChat context={{environmentId:environment?.id,planId:plan?.id,runId:run?.id}} environmentName={environment?.name}/>
   </div>;
 }

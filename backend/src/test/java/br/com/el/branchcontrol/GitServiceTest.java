@@ -166,6 +166,11 @@ class GitServiceTest {
             var result = await(jobs, jobs.start(preview, List.of(first, second), true, dev).id());
             id = result.id();
             assertEquals("CONFLICT", result.state(), String.join("\n", result.lines()));
+            String simulationLog = String.join("\n", result.lines());
+            assertTrue(simulationLog.contains("cópia temporária"), simulationLog);
+            assertFalse(simulationLog.contains("git cherry-pick --continue"), simulationLog);
+            assertFalse(simulationLog.contains("git cherry-pick --abort"), simulationLog);
+            assertFalse(simulationLog.contains("git add"), simulationLog);
             assertEquals(before, command("rev-parse", "HEAD"));
             assertEquals("", service.operation(repository));
             assertEquals("destino diferente\n", Files.readString(repository.resolve("base.txt")));
@@ -186,6 +191,8 @@ class GitServiceTest {
         try (var jobs = new RunService(service, properties, executionStore)) {
             var failed = await(jobs, jobs.start(preview, List.of(first, second, equivalent), false).id());
             assertEquals("CONFLICT", failed.state(), String.join("\n", failed.lines()));
+            assertTrue(String.join("\n", failed.lines()).contains("git cherry-pick --continue"));
+            assertTrue(String.join("\n", failed.lines()).contains("git cherry-pick --abort"));
             assertEquals(before, command("rev-parse", "HEAD"));
             assertEquals(first, command("rev-parse", "CHERRY_PICK_HEAD"));
             assertEquals(preview.commits(),jobs.remaining(failed.id(),new Models.Actor("internal","interno",Groups.ADM)).commits());

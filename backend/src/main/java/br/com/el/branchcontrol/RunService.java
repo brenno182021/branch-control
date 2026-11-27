@@ -113,13 +113,17 @@ public class RunService implements AutoCloseable {
                 String state = git.pickState(working, commit.hash(), "HEAD");
                 run.log(state + ": " + commit.hash() + " | " + commit.message());
                 if (!state.equals("PENDING")) { run.progress(commit, state, ""); continue; }
-                var result = git.runner().run(working, "cherry-pick", "--no-gpg-sign", commit.hash());
-                result.combined().lines().filter(line -> !line.isBlank()).forEach(run::log);
+                var result = run.simulation
+                        ? git.runner().run(working, "-c", "color.advice=false", "cherry-pick", "--no-gpg-sign", commit.hash())
+                        : git.runner().run(working, "cherry-pick", "--no-gpg-sign", commit.hash());
+                result.combined().lines().filter(line -> !line.isBlank())
+                        .filter(line -> !run.simulation || !line.stripLeading().startsWith("hint:"))
+                        .forEach(run::log);
                 if (result.code() != 0) {
                     boolean conflict = !git.operation(working).isEmpty();
                     run.progress(commit, conflict ? "CONFLICT" : "FAILED", "");
                     run.finish(conflict ? "CONFLICT" : "FAILED", run.simulation
-                            ? "Simulação interrompida. O checkout original está preservado. Corrija a seleção ou as dependências e simule novamente."
+                            ? "Simulação interrompida. A cópia temporária é descartada ao finalizar; o repositório original está preservado. Revise a seleção, a ordem ou as dependências dos commits e simule novamente."
                             : "Execução interrompida. Confira git status. Resolva os arquivos e use git add e git cherry-pick --continue. Depois gere outra prévia. git cherry-pick --abort cancela somente o commit em andamento; os anteriores permanecem.");
                     return;
                 }

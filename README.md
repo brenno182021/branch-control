@@ -89,6 +89,114 @@ Abra [http://127.0.0.1:8087](http://127.0.0.1:8087) no próprio servidor e cadas
 
 Pessoas sem conta podem usar **Solicitar acesso** na tela de login. O ADM e os membros de ambientes com **Aprovar novos usuários** recebem as pendências e escolhem o ambiente inicial ao aprovar. A pessoa só consegue entrar depois da aprovação. Veja [solicitações de acesso](docs/access-requests.md).
 
+## Assistente com IA local: instalação completa no Windows
+
+O chat **Assistente local**, na tela Operações, ajuda a entender comparação, simulação, permissões e execuções. O backend consulta o Ollama no mesmo servidor e fornece o contexto autorizado da prévia ou execução. O assistente orienta; a aplicação e o push continuam nos controles existentes. Não é necessário instalar Ollama nos computadores que acessam pela rede.
+
+O recurso vem desabilitado. Sua ativação não exige alterações no banco. A conversa fica na memória da interface, não é salva como histórico permanente e recomeça ao mudar de ambiente, prévia ou execução. O contexto enviado inclui estados, branches autorizadas e hashes; arquivos do repositório, configurações, assuntos de commits e saídas brutas do Git não são enviados automaticamente.
+
+### 1. Preparar a máquina e instalar o Ollama
+
+Faça estes passos **no servidor do Branch Control**, usando a conta Windows que executará o Ollama. O exemplo de implantação é Windows com 16 GB de RAM e NVIDIA RTX 3060. Atualize o driver NVIDIA e confira os [requisitos atuais do Ollama para Windows](https://docs.ollama.com/windows). Reserve espaço para o programa e para os modelos.
+
+Baixe o instalador em [ollama.com/download/windows](https://ollama.com/download/windows), execute `OllamaSetup.exe` e conclua a instalação. Abra um **novo CMD** e confira:
+
+```bat
+ollama --version
+where ollama
+```
+
+Se o comando não for encontrado, feche o terminal, abra outro e confira a instalação. O caminho retornado por `where ollama` será usado também na inicialização automática.
+
+### 2. Definir execução somente local
+
+No CMD da mesma conta, execute:
+
+```bat
+setx OLLAMA_NO_CLOUD "1"
+setx OLLAMA_HOST "127.0.0.1:11434"
+```
+
+Feche o Ollama pelo ícone na área de notificação e abra-o novamente pelo menu Iniciar. Abra outro CMD: `setx` vale para processos iniciados depois da alteração. A opção `OLLAMA_NO_CLOUD` desabilita os recursos de nuvem, conforme a [documentação oficial](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features).
+
+Teste o serviço no próprio servidor:
+
+```bat
+curl.exe http://127.0.0.1:11434/api/tags
+```
+
+Uma resposta JSON, mesmo com a lista de modelos vazia, confirma que o serviço respondeu. Se não responder, abra o Ollama pelo menu Iniciar. Para executá-lo manualmente em um terminal, use `ollama serve` e mantenha esse terminal aberto; escolha uma única forma de execução para evitar disputa pela porta.
+
+### 3. Baixar e testar o modelo
+
+O exemplo usa [qwen3:4b](https://ollama.com/library/qwen3:4b), um modelo inicial de aproximadamente 2,5 GB. O uso efetivo de RAM/VRAM e o tempo de resposta dependem da máquina e do contexto. No CMD:
+
+```bat
+ollama pull qwen3:4b
+ollama list
+ollama run qwen3:4b "Responda em português: como revisar uma seleção de commits?"
+ollama ps
+```
+
+O download exige acesso à Internet durante a preparação. Depois dele, a inferência usa o modelo local. `ollama ps` mostra o modelo carregado e a coluna `PROCESSOR`: GPU, CPU ou uso misto. Se não estiver usando a GPU, confira o driver e os [requisitos de aceleração](https://docs.ollama.com/gpu). Consulte a [FAQ do Ollama](https://docs.ollama.com/faq#how-can-i-tell-if-my-model-was-loaded-onto-the-gpu) para interpretar a saída.
+
+### 4. Configurar o Branch Control
+
+Na pasta do aplicativo, edite **`config/application.properties`** e acrescente estas propriedades, mantendo sua conexão PostgreSQL:
+
+```properties
+branch-control.assistant.enabled=true
+branch-control.assistant.base-url=http://127.0.0.1:11434
+branch-control.assistant.model=qwen3:4b
+branch-control.assistant.timeout-seconds=120
+```
+
+O nome do modelo precisa coincidir com `ollama list`. O prazo de resposta aceita de 5 a 300 segundos. A URL precisa apontar para HTTP em loopback com porta explícita; o backend não aceita um serviço remoto nem modelos com indicação de nuvem. Não use o IP do computador que abriu o navegador. A porta 11434 atende somente o backend no servidor; os usuários continuam acessando a porta 8087 do Branch Control.
+
+Pare o processo antigo do **Branch Control**. Para atualizar uma instalação existente, execute na pasta do projeto:
+
+```bat
+git pull --ff-only
+compilar.bat
+iniciar.bat
+```
+
+Se o projeto já estiver atualizado e compilado, basta reiniciar com `iniciar.bat`. Alterar somente `application.properties` não exige recompilar.
+
+### 5. Testar o chat na aplicação
+
+Entre na aplicação, abra **Operações**, selecione um ambiente autorizado e clique em **Assistente local**. Faça uma pergunta, por exemplo “Explique o resultado desta execução”. A indicação de configuração habilitada não é um teste de conexão: a disponibilidade do modelo é confirmada ao enviar a pergunta.
+
+Para um conflito de simulação, a orientação deve explicar que a cópia temporária foi descartada e indicar revisão da seleção/dependências e nova simulação. Para um conflito de aplicação real, a orientação deve indicar resolução no clone do servidor. O chat não concede permissões nem substitui uma simulação bem-sucedida exigida para aplicar.
+
+### 6. Manter o Ollama ativo após reiniciar o servidor
+
+Abrir o Ollama manualmente é suficiente para testar. Para implantação que precisa funcionar sem uma pessoa conectada ao Windows, configure uma execução automática de `ollama serve`. Uma opção sem instalar outro gerenciador é o **Agendador de Tarefas do Windows**:
+
+1. Abra o Agendador e escolha **Criar Tarefa**. Nomeie como `BranchControl-Ollama`.
+2. Na aba **Geral**, escolha a mesma conta usada para instalar o Ollama e baixar o modelo. Marque **Executar independentemente de o usuário estar conectado ou não** e informe as credenciais pelo próprio Windows quando solicitado.
+3. Em **Disparadores**, crie **Ao iniciar o sistema**. Pode usar um atraso curto para os serviços do Windows iniciarem.
+4. Em **Ações**, escolha **Iniciar um programa**. Informe o caminho completo do `ollama.exe` encontrado em `where ollama`; em argumentos, informe apenas `serve`.
+5. Em **Configurações**, desabilite o limite que interrompe a tarefa após determinado tempo; configure reinício em caso de falha e escolha **Não iniciar uma nova instância** quando a tarefa já estiver em execução.
+6. Feche o Ollama da área de notificação e desabilite sua inicialização por login em **Aplicativos de Inicialização** do Windows para não iniciar dois servidores na mesma porta.
+7. Execute a tarefa manualmente e repita `curl.exe http://127.0.0.1:11434/api/tags`. Faça uma pergunta pelo Branch Control e confira `ollama ps` na mesma conta.
+8. Reinicie o servidor e valide novamente o serviço, o modelo e o chat. O Branch Control e o PostgreSQL também precisam ter sua própria inicialização configurada.
+
+A conta escolhida precisa ter acesso ao modelo baixado. Se mudar de conta, prepare o modelo e as variáveis de ambiente nessa conta também. A aplicação não instala nem cria automaticamente essa tarefa. Como alternativa, a infraestrutura pode usar o pacote CLI e um gerenciador de serviços, seguindo o [guia oficial para Windows](https://docs.ollama.com/windows#standalone-cli). Para outros sistemas, consulte a [instalação oficial do Ollama](https://docs.ollama.com/).
+
+### Diagnóstico rápido
+
+| Situação | O que conferir no servidor |
+| --- | --- |
+| Assistente desativado | `branch-control.assistant.enabled=true` no arquivo externo e reinício do Branch Control |
+| Configuração inválida | URL HTTP de loopback com porta, modelo local e prazo entre 5 e 300 segundos |
+| Serviço indisponível | Ollama em execução e resposta de `curl.exe http://127.0.0.1:11434/api/tags` |
+| Modelo não encontrado | Nome exato em `ollama list`; execute `ollama pull qwen3:4b` na conta correta |
+| Resposta demora demais | Primeira carga do modelo, `ollama ps`, driver, memória disponível e prazo configurado |
+| Assistente ocupado | Há uma pergunta em processamento; aguarde e envie novamente |
+| Contexto sem permissão ou prévia expirada | Selecione um ambiente permitido e atualize a prévia; o chat revalida os acessos |
+| Funciona conectado, mas não após reiniciar | Conta, disparador e ação da tarefa; acesso aos modelos e variáveis da conta |
+
 ## Acesso pela rede
 
 A porta padrão é 8087. Os navegadores da rede devem acessar `http://IP_DO_SERVIDOR:8087`. Configure o firewall e HTTPS conforme sua rede. O filtro da aplicação aceita endereços locais/privados; não exponha o servidor diretamente à Internet.

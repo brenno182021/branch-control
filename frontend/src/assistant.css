@@ -1,0 +1,13 @@
+.assistant-widget{position:fixed;bottom:20px;right:20px;z-index:30}
+.assistant-launcher{display:flex;align-items:center;gap:10px;box-shadow:0 8px 30px #0006}
+.assistant-panel{width:390px;max-width:calc(100vw - 32px);height:590px;max-height:calc(100dvh - 40px);display:flex;flex-direction:column;background:#16231b;border:1px solid #466650;border-radius:14px;box-shadow:0 16px 60px #0008;overflow:hidden;color:#e0ebe3}
+.assistant-panel header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px;border-bottom:1px solid #344c3c;background:#1d3024}
+.assistant-panel header strong,.assistant-panel header span{display:block}.assistant-panel header span{font-size:11px;color:#afc4b5;margin-top:4px;overflow-wrap:anywhere}
+.assistant-messages{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px;scrollbar-color:#4b6653 #142018}
+.assistant-welcome{font-size:12px;line-height:1.6;color:#b9cdbf}.assistant-suggestions{display:flex;flex-direction:column;gap:8px;margin:18px 0}.assistant-suggestions button{white-space:normal;text-align:left}
+.assistant-message{padding:12px;margin-bottom:12px;border:1px solid #334b3b;border-radius:10px;background:#111c15;overflow-wrap:anywhere}
+.assistant-message.user{background:#22452f;border-color:#3a684a;margin-left:28px}.assistant-message strong{font-size:11px;color:#a7dbb9}.assistant-message p{font-size:12px;line-height:1.65;white-space:pre-wrap;margin:7px 0 0}
+.assistant-thinking,.assistant-info{font-size:12px;color:#bad0c1;line-height:1.5}.assistant-info{padding:0 16px;margin:10px 0}.assistant-error{font-size:12px;line-height:1.5;background:#452b26;color:#f2c4b8;padding:12px 16px;overflow-wrap:anywhere}
+.assistant-panel form{padding:14px 16px;border-top:1px solid #344c3c}.assistant-panel label{font-size:11px;display:block;margin-bottom:7px}.assistant-panel textarea{display:block;width:100%;resize:vertical;max-height:140px;background:#0f1b13;color:#e0ebe3;border:1px solid #42614d;border-radius:7px;padding:10px;font:inherit;font-size:12px;box-sizing:border-box}.assistant-panel textarea:focus{outline:2px solid #5ba174;outline-offset:1px}.assistant-panel textarea:disabled{opacity:.6}
+.assistant-form-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}.assistant-form-actions small{font-size:10px;color:#9db9a7;overflow-wrap:anywhere}
+@media(max-width:560px){.assistant-widget{bottom:12px;right:12px}.assistant-panel{width:calc(100vw - 24px);max-width:none;max-height:calc(100dvh - 24px)}}

@@ -55,6 +55,7 @@ public class SecurityConfiguration {
                     .authenticated()
                 .requestMatchers("/api/access-requests", "/api/access-requests/**").authenticated()
                 .requestMatchers("/api/environments", "/api/environments/**").authenticated()
+                .requestMatchers("/api/assistant/**").authenticated()
                 .requestMatchers("/api/runs", "/api/runs/**", "/api/reports", "/api/reports/**", "/api/reports.csv", "/api/reports.pdf", "/api/auth/**")
                     .authenticated()
                 .anyRequest().denyAll())

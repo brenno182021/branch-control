@@ -30,6 +30,10 @@ O botão de atualização faz fetch de origin. Esse comando atualiza referência
 
 A simulação usa uma cópia temporária. A aplicação real revalida a branch, o HEAD, as permissões e o estado do checkout antes de aplicar. A comparação não executa cherry-pick, merge, reset ou push.
 
+Se a **simulação** encontrar conflito, a execução termina e sua cópia temporária é descartada. Confira o commit e os arquivos no log, revise a seleção, a ordem e as dependências e simule novamente. Ajustes de código devem ser feitos em uma branch de trabalho, seguidos de uma nova prévia. Não há uma sessão de simulação para retomar manualmente com `git cherry-pick --continue`.
+
+Se a **aplicação real** encontrar conflito, ele permanece no clone do servidor. Resolva os arquivos nessa pasta, execute `git add` somente nos arquivos resolvidos e `git cherry-pick --continue`. Depois gere outra prévia. `git cherry-pick --abort` cancela apenas o commit em andamento; os commits anteriores já aplicados permanecem. A tela e o log diferenciam esses dois casos.
+
 ## Aplicação parcial e push
 
 Se uma prévia contém quatro commits e você seleciona e aplica somente um, esse commit sai da lista e os outros três continuam disponíveis, na mesma ordem. Os commits selecionados que o Git identificou como já presentes ou equivalentes também saem. Uma simulação não remove candidatos. Conflitos, falhas e commits ainda não processados permanecem pendentes.

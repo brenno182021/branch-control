@@ -12,6 +12,30 @@ export function isActiveRun(run) {
   return Boolean(run && ['QUEUED', 'RUNNING'].includes(run.state));
 }
 
+export function conflictGuidance(run) {
+  if (run?.state !== 'CONFLICT') return null;
+  if (run.simulation) return {
+    title:'A simulação encontrou um conflito.',
+    introduction:'O conflito ocorreu em uma cópia temporária, descartada ao terminar. O repositório original foi preservado.',
+    steps:[
+      'Confira no log o commit e os arquivos envolvidos no conflito.',
+      'Revise a seleção e a ordem dos commits: podem faltar alterações das quais eles dependem.',
+      'Se precisar corrigir código, faça o ajuste em uma branch de trabalho e gere uma nova prévia.',
+      'Selecione os commits e simule novamente antes de aplicar.'
+    ],commands:[]
+  };
+  return {
+    title:'A aplicação foi interrompida por conflito.',
+    introduction:'O conflito permanece no repositório do servidor. Abra essa pasta no servidor e resolva os arquivos na IDE.',
+    repositoryPath:run.repositoryPath,
+    steps:['Confira o estado, marque os arquivos resolvidos e continue o cherry-pick.',
+      'Depois gere uma nova prévia dos commits restantes e faça a simulação exigida para sua conta.'],
+    commands:['git status','git add caminho/do/arquivo','git cherry-pick --continue'],
+    abortCommand:'git cherry-pick --abort',
+    abortExplanation:'cancela somente o commit em andamento; os commits anteriores já aplicados permanecem.'
+  };
+}
+
 export function planMatchesContext(plan, repo, source, target, cutoff, environment) {
   return Boolean(plan && repo && (!environment || (plan.environmentId === environment.id && plan.environmentRevision === environment.revision)) && plan.repositoryPath === repo.path &&
     plan.sourceBranch === source && plan.targetBranch === target && plan.cutoff === cutoff && plan.targetHead === repo.head);
