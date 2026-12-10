@@ -39,3 +39,7 @@ export async function completeRun(run, {environmentId, offerPush = false}, api =
 export function sendConfirmedPush(offer, api = request) {
   return api('/runs/' + offer.runId + '/push', {method:'POST', body:{expectedHead:offer.head}});
 }
+
+export function selectionRunPath(planId,{simulation=false,combined=false}={}) {
+  return '/plans/'+encodeURIComponent(planId)+(!simulation&&combined?'/combined-runs':'/runs');
+}

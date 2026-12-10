@@ -2,7 +2,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {hasExactSimulation, hasPermission, isAdministrator} from './auth.js';
 import {request, downloadText} from './api.js';
 import {displayState, formatDate, isActiveRun, localDate, selectedInPlanOrder, toggleVisible, planMatchesContext, conflictGuidance} from './helpers.js';
-import {completeRun, keepPendingSelection, canOfferPush, sendConfirmedPush} from './run-completion.js';
+import {completeRun, keepPendingSelection, canOfferPush, sendConfirmedPush, selectionRunPath} from './run-completion.js';
 import AssistantChat from './AssistantChat.jsx';
 import ConflictIde from './ConflictIde.jsx';
 import MergeResolver from './MergeResolver.jsx';
@@ -25,14 +25,14 @@ function Confirmation({value, onCancel, onConfirm, busy}) {
   return <dialog ref={dialog} onCancel={event => {event.preventDefault(); if (!busy) onCancel();}}>
     {value && <>
       <div className="eyebrow">CONFIRMAR OPERAÇÃO</div>
-      <h2>{value.kind === 'push' ? 'Enviar os commits ao remoto?' : value.kind === 'switch' ? 'Trocar a branch ativa?' : 'Aplicar os commits selecionados?'}</h2>
+      <h2>{value.kind === 'push' ? 'Enviar os commits ao remoto?' : value.kind === 'switch' ? 'Trocar a branch ativa?' : value.combined ? 'Aplicar em um único commit?' : 'Aplicar os commits selecionados?'}</h2>
       <p>{value.kind === 'push' ? 'Os cherry-picks foram aplicados localmente. Deseja fazer push para a branch abaixo?' : value.kind === 'switch' ? 'O checkout será alterado para a branch abaixo.' :
-        `Serão aplicados ${value.count} commits na branch abaixo, na ordem apresentada.`}</p>
+        value.combined ? `Os ${value.count} commits selecionados serão reunidos em um único commit na branch abaixo.` : `Serão aplicados ${value.count} commits na branch abaixo, na ordem apresentada.`}</p>
       <div className="confirm-branch"><BranchIcon/><strong>{value.kind === 'push' ? value.remote + '/' + value.targetBranch : value.target}</strong></div>
       {value.kind === 'push' && <><p>HEAD: <code title={value.head}>{value.head.slice(0,12)}</code></p><p className="muted">O envio inclui os commits locais até esse HEAD. Se o remoto tiver alterações incompatíveis, o Git recusará o envio.</p></>}
       {value.repositoryPath && <p className="muted">{value.repositoryPath}</p>}
       {value.error && <p className="inline-warning" role="alert">{value.error}</p>}
-      {value.kind === 'apply' && <p className="muted">Se houver conflito, a sequência para para você resolver no terminal ou na IDE.</p>}
+      {value.kind === 'apply' && <p className="muted">{value.combined?'A seleção será reunida em um único commit, com os hashes de origem na mensagem. Todos os arquivos em conflito serão exibidos juntos.':'Os commits serão aplicados individualmente, na ordem selecionada.'}</p>}
       <div className="actions end"><button className="secondary" onClick={onCancel} disabled={busy} autoFocus>{value.kind === 'push' ? 'Agora não' : 'Cancelar'}</button>
         <button className="primary" onClick={onConfirm} disabled={busy}>{busy ? 'Aguarde…' : value.kind === 'push' ? 'Fazer push' : value.kind === 'switch' ? 'Trocar branch' : 'Aplicar commits'}</button></div>
     </>}
@@ -50,6 +50,7 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
   const [cutoff, setCutoff] = useState(localDate());
   const [plan, setPlan] = useState(null);
   const [selected, setSelected] = useState(new Set());
+  const [combinedMode,setCombinedMode]=useState(true);
   const [search, setSearch] = useState('');
   const [run, setRun] = useState(null);
   const [history, setHistory] = useState([]);
@@ -201,11 +202,11 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
     });
   }
 
-  async function start(simulation) {
+  async function start(simulation,combined=combinedMode) {
     if (!simulation && !simulationReady) { setError('Conclua uma simulação sua para esta prévia e seleção exata, na mesma ordem.'); return; }
     if (!matchesContext || inputChanged) { setError('A prévia não corresponde ao repositório ou às branches atuais. Gere a lista novamente.'); return; }
     await act(async () => {
-      const created = await request('/plans/' + plan.id + '/runs', {method: 'POST', body: {selectedHashes: hashes, simulation}});
+      const created = await request(selectionRunPath(plan.id,{simulation,combined}), {method: 'POST', body: {selectedHashes: hashes, simulation}});
       pendingCompletion.current = created.id;
       setRun(created); setFollowLog(true); setConfirmation(null);
       setHistory((await request('/runs')).filter(item => item.environmentId === environment.id));
@@ -213,7 +214,7 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
   }
 
   async function confirm() {
-    if (confirmation.kind === 'apply') { await start(false); return; }
+    if (confirmation.kind === 'apply') { await start(false,confirmation.combined); return; }
     if (confirmation.kind === 'push') {
       const offer = confirmation;
       await act(async () => {
@@ -294,11 +295,13 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
             {visible.length === 0 && <div className="empty-state"><BranchIcon/><strong>{plan ? 'Nenhum commit nesta lista' : 'Escolha as branches para começar'}</strong>
               <p>{plan ? (search ? 'Tente outro filtro.' : 'Não há alterações pendentes até a data escolhida.') : 'A prévia mostrará apenas os commits que ainda faltam no destino.'}</p></div>}
           </div>
+          <label className="merge-mode-toggle"><input type="checkbox" checked={combinedMode} disabled={locked} onChange={event=>setCombinedMode(event.target.checked)}/> Aplicação única: juntar os commits selecionados e resolver os conflitos juntos</label>
+          {combinedMode&&<p className="order-note">Será criado um único commit final, identificando todos os commits de origem na mensagem. A simulação continua validando a seleção individual.</p>}
           {plan && <p className="order-note">Ordem de aplicação: ancestrais primeiro. Prévia criada em {formatDate(plan.createdAt, true)}.</p>}
           {applyBlocked && <p id="apply-blocked" className="inline-warning" role="status">{applyBlocked}</p>}
           <div className="apply-toolbar"><div><strong>Revise antes de aplicar</strong><p>A simulação confere os commits sem alterar a branch.</p></div>
             <div className="actions"><button className="secondary" disabled={!allowed('SIMULATE') || !matchesContext || inputChanged || !hashes.length || locked} onClick={() => start(true)}>Simular</button>
-              <button className="primary" disabled={!canApply} aria-describedby={applyBlocked ? "apply-blocked" : undefined} onClick={() => setConfirmation({kind: 'apply', target, count: hashes.length, repositoryPath: repo.path})}>Aplicar {hashes.length || ''} commits</button></div></div>
+              <button className="primary" disabled={!canApply} aria-describedby={applyBlocked ? "apply-blocked" : undefined} onClick={() => setConfirmation({kind: 'apply', target, count: hashes.length, repositoryPath: repo.path,combined:combinedMode})}>{combinedMode?'Aplicar em um único commit':`Aplicar ${hashes.length || ''} commits`}</button></div></div>
         </section>
       </div>
 

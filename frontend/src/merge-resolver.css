@@ -14,3 +14,16 @@
 .merge-file-summary span{display:block;font-size:11px;margin-top:4px}.merge-context{overflow-wrap:anywhere}
 .merge-abort{background:#742f2f;color:#fff;border:1px solid #ad5959}.merge-abort:not(:disabled):hover{background:#8a3838}
 .merge-abort-confirm{padding:14px;border:1px solid #ad5959;border-radius:7px;background:#742f2f15;margin:12px 0}
+
+.merge-current-commit{padding:16px;border:2px solid #5ca67d;border-radius:8px;margin:14px 0;background:#27543818}
+.merge-current-label{font-size:11px;letter-spacing:.6px;font-weight:700}.merge-current-commit h4{font-size:16px;line-height:1.5;margin:10px 0}
+.merge-full-hash{display:block;overflow-wrap:anywhere;user-select:all}.merge-branches{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:0}
+.merge-branches dt{font-size:12px;font-weight:700}.merge-branches dd{margin:5px 0;font-size:12px;overflow-wrap:anywhere}
+.merge-queue{padding:12px;border:1px solid var(--border);border-radius:6px;margin:14px 0}.merge-queue summary{cursor:pointer;font-weight:600}
+.merge-queue ol{list-style:none;padding:0;max-height:320px;overflow:auto}.merge-queue li{display:flex;flex-direction:column;gap:6px;padding:12px;border-bottom:1px solid var(--border)}
+.merge-queue li[aria-current=step]{background:#27543826;border-left:3px solid #5ca67d}.merge-queue li code{overflow-wrap:anywhere}.merge-queue li span{font-size:11px}
+@media(max-width:750px){.merge-branches{grid-template-columns:1fr}}
+
+.merge-combine-offer{padding:16px;border:1px solid #5ca67d;border-radius:8px;margin:14px 0}.merge-combine-offer>button{margin-top:10px}
+.merge-mode-toggle{display:flex;flex-direction:row;align-items:center;gap:9px;margin:16px 0 8px;line-height:1.5}
+.merge-resolver .merge-origin-commits{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px}

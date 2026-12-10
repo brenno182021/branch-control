@@ -290,6 +290,63 @@ public class RunService implements AutoCloseable {
         });
     }
 
+    private Plan combinedPlan(Plan original, List<Commit> selection, String targetHead) {
+        Path sandbox=simulationsDirectory.resolve(UUID.randomUUID().toString());
+        try {
+            Commit combined=new CombinedCommitBuilder(git.runner()).build(git.resolveRepository(original.repositoryPath()),sandbox,selection);
+            Set<String> selected=selection.stream().map(Commit::hash).collect(java.util.stream.Collectors.toSet());
+            var candidates=new ArrayList<Commit>();candidates.add(combined);
+            original.commits().stream().filter(c->!selected.contains(c.hash())).forEach(candidates::add);
+            return new Plan(UUID.randomUUID().toString(),original.repositoryPath(),original.sourceBranch(),original.targetBranch(),original.sourceHead(),
+                    targetHead,original.cutoff(),original.zoneId(),Instant.now().toString(),List.copyOf(candidates),original.environmentId(),original.environmentRevision());
+        } catch(IOException ex) { throw new AppException(422,"Não foi possível preparar a aplicação conjunta. O checkout original foi preservado."); }
+        finally { try { removeSandbox(sandbox); } catch(IOException ex) { /* Does not undo a successfully prepared object. */ } }
+    }
+    private RunView queueCombined(Plan plan, Actor actor, String originalRun) {
+        String id=UUID.randomUUID().toString();
+        List<Commit> selection=List.of(plan.commits().get(0));
+        Execution combined=new Execution(id,plan,selection,false,actor);
+        combined.persist();combined.log("APLICAÇÃO ÚNICA: os commits de origem estão identificados na mensagem do commit conjunto.");
+        if(originalRun!=null)combined.log("Execução anterior: "+originalRun+". Commits anteriores aplicados foram preservados.");
+        runs.put(id,combined);
+        combined.state("RUNNING");
+        executor.submit(()->execute(combined,selection,true));
+        return combined.view(true);
+    }
+    public RunView combineConflict(String id, Actor actor) {
+        return withMergeConflict(id,actor,false,(run,context)->{
+            Set<String> pending=new LinkedHashSet<>();
+            run.view(false).commits().stream().filter(c->List.of("CONFLICT","PENDING").contains(c.state())).forEach(c->pending.add(c.hash()));
+            List<Commit> selection=run.plan.commits().stream().filter(c->pending.contains(c.hash())).toList();
+            if(selection.size()<2)throw AppException.bad("Há apenas um commit pendente; os conflitos dele já aparecem juntos na tela.");
+            // Prepare completely before discarding the current in-progress resolution.
+            Set<String> resolved=run.view(false).commits().stream().filter(c->List.of("APPLIED","PRESENT","EQUIVALENT").contains(c.state())).map(CommitProgress::hash).collect(java.util.stream.Collectors.toSet());
+            Plan plan=combinedPlan(continued(run,run.plan.commits().stream().filter(c->!resolved.contains(c.hash())).toList()),selection,appliedHead(run));
+            validateContinuation(run,actor,Permissions.APPLY,false);
+            var head=git.runner().require(context.repository(),"rev-parse","CHERRY_PICK_HEAD").output().strip();
+            if(!pending.contains(head))throw AppException.conflict("O cherry-pick ativo mudou. Atualize a execução.");
+            git.runner().require(context.repository(),"cherry-pick","--abort");
+            for(Commit commit:selection)run.progress(commit,"PENDING","");
+            run.finish("INTERRUPTED","Os commits pendentes foram transferidos para uma aplicação conjunta por "+actor.username()+". As resoluções não salvas do commit atual foram descartadas; os commits anteriores aplicados foram preservados.");
+            return queueCombined(plan,actor,run.id);
+        });
+    }
+    public RunView startCombined(Plan plan, Collection<String> hashes, Actor actor) {
+        if(!List.of(Groups.USER,Groups.ADM).contains(actor.group()))throw new AppException(403,"Sua conta não pode executar commits.");
+        if(environments!=null)environments.validatePlan(actor,plan,Permissions.APPLY);
+        List<Commit> selection=git.selected(plan,hashes);
+        if(!List.copyOf(hashes).equals(selection.stream().map(Commit::hash).toList()))throw AppException.bad("Envie os hashes uma única vez, na ordem da prévia.");
+        if(!Groups.ADM.equals(actor.group()) && !hasSimulation(plan,selection,actor))throw new AppException(403,"Simule a mesma seleção antes de aplicar.");
+        Path repo=git.resolveRepository(plan.repositoryPath());ReentrantLock lock=git.lock(repo);
+        if(!lock.tryLock())throw AppException.conflict("Há uma operação em andamento neste repositório.");
+        try {
+            git.validateExecution(plan);
+            Plan combined=combinedPlan(plan,selection,plan.targetHead());
+            git.validateExecution(plan);
+            return queueCombined(combined,actor,null);
+        } finally { lock.unlock(); }
+    }
+
     public RunView abortMerge(String id, Actor actor) {
         return withMergeConflict(id,actor,false,(run,context)->{
             run.log("CANCELAMENTO SOLICITADO: git cherry-pick --abort por "+actor.username());

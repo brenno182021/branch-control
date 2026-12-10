@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mergeSideLabel,mergeSelectionSummary,abortCherryPick} from '../src/merge-actions.js';
+import {mergeSideLabel,mergeSelectionSummary,abortCherryPick,combinePendingCommits} from '../src/merge-actions.js';
 
 test('selection identifies the accepted side and pending hunks for mixed and bulk choices',()=>{
   assert.match(mergeSideLabel('left'),/Left.*destino/);
@@ -19,4 +19,10 @@ test('cancel sends only a POST for the selected run and returns its updated stat
 });
 test('cancel failures propagate so the screen can retain the resolution and show the cause',async()=>{
   await assert.rejects(()=>abortCherryPick('run',async()=>{throw new Error('Operação alterada');}),/Operação alterada/);
+});
+
+test('combining an active run requests a new joint execution without changing the selected hashes in the browser',async()=>{
+  const calls=[];const result={id:'joint-run',state:'RUNNING'};
+  assert.equal(await combinePendingCommits('original',async(...args)=>{calls.push(args);return result;}),result);
+  assert.deepEqual(calls,[['/runs/original/combine',{method:'POST'}]]);
 });

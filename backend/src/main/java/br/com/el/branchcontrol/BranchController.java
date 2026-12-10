@@ -69,6 +69,14 @@ public class BranchController {
     @GetMapping("/runs/{id}/conflicts") public List<RunService.MergeFile> conflicts(@PathVariable String id,Authentication auth) {
         return runs.mergeFiles(id,AuthController.actor(auth));
     }
+    @PostMapping("/runs/{id}/combine") public Models.RunView combineConflict(@PathVariable String id,Authentication auth) {
+        return runs.combineConflict(id,AuthController.actor(auth));
+    }
+    @PostMapping("/plans/{id}/combined-runs") public ResponseEntity<Models.RunView> combinedRun(@PathVariable String id,@Valid @RequestBody SelectionRequest request,Authentication auth) {
+        var actor=AuthController.actor(auth);
+        if(request.simulation())throw AppException.bad("Use a simulação da seleção antes da aplicação conjunta.");
+        return ResponseEntity.accepted().body(runs.startCombined(plans.get(id,actor),request.selectedHashes(),actor));
+    }
     @PostMapping("/runs/{id}/abort") public Models.RunView abortMerge(@PathVariable String id,Authentication auth) {
         return runs.abortMerge(id,AuthController.actor(auth));
     }

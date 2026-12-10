@@ -1,18 +1,21 @@
 import {useEffect,useState} from 'react';
 import {request} from './api.js';
+import {displayState} from './helpers.js';
 import {hasPermission,isAdministrator} from './auth.js';
 import './merge-resolver.css';
-import {mergeSideLabel,mergeSelectionSummary,abortCherryPick} from './merge-actions.js';
+import {mergeSideLabel,mergeSelectionSummary,abortCherryPick,combinePendingCommits} from './merge-actions.js';
 
 export default function MergeResolver({run,user,environment,disabled,onResolved}) {
   const eligible=(['CONFLICT','FAILED','INTERRUPTED'].includes(run?.state) && run.commits?.some(c=>c.state==='CONFLICT')) && !run.simulation && environment?.id===run.environmentId && environment.enabled &&
     user?.enabled!==false && hasPermission(user,environment,'APPLY') && (isAdministrator(user)||run.actor?.userId===user?.id);
   if(!eligible)return null;
-  return <Resolver key={run.id} runId={run.id} targetBranch={run.targetBranch} conflictCommit={run.commits.find(c=>c.state==='CONFLICT')} disabled={disabled} onResolved={onResolved}/>;
+  return <Resolver key={run.id} runId={run.id} commits={run.commits} sourceBranch={run.sourceBranch} targetBranch={run.targetBranch} conflictCommit={run.commits.find(c=>c.state==='CONFLICT')} disabled={disabled} onResolved={onResolved}/>;
 }
-function Resolver({runId,targetBranch,conflictCommit,disabled,onResolved}) {
+function Resolver({runId,commits,sourceBranch,targetBranch,conflictCommit,disabled,onResolved}) {
   const [files,setFiles]=useState(null),[choices,setChoices]=useState({}),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [confirmAbort,setConfirmAbort]=useState(false);
+  const [confirmCombine,setConfirmCombine]=useState(false);
+  const pendingCount=commits.filter(c=>['CONFLICT','PENDING'].includes(c.state)).length;
   const path='/runs/'+encodeURIComponent(runId)+'/conflicts';
   useEffect(()=>{
     const controller=new AbortController();
@@ -31,6 +34,19 @@ function Resolver({runId,targetBranch,conflictCommit,disabled,onResolved}) {
       onResolved?.(updated);
     }catch(e){setError(e.message);}finally{setBusy(false);}
   }
+  async function saveAll(){
+    setBusy(true);setError('');setMessage('Salvando todos os arquivos resolvidos...');
+    let updated;
+    try {
+      for(const file of files){
+        updated=await request(path,{method:'POST',body:{path:file.path,version:file.version,choices:choices[file.path]}});
+        setFiles(previous=>previous.filter(f=>f.path!==file.path));
+      }
+      if(updated)onResolved?.(updated);
+      setMessage('Todos os arquivos foram salvos. A aplicação será finalizada automaticamente.');
+    }catch(e){setError(e.message);setMessage('Os arquivos já salvos foram mantidos. Corrija os arquivos restantes para continuar.');}
+    finally{setBusy(false);}
+  }
   async function continueMerge(){
     setBusy(true);setError('');
     try {
@@ -44,14 +60,41 @@ function Resolver({runId,targetBranch,conflictCommit,disabled,onResolved}) {
     try { const updated=await abortCherryPick(runId);setConfirmAbort(false);onResolved?.(updated); }
     catch(e){setError(e.message);}finally{setBusy(false);}
   }
+  async function combine(){
+    setBusy(true);setError('');setMessage('Preparando a aplicação conjunta dos commits pendentes...');
+    try {
+      const updated=await combinePendingCommits(runId);
+      onResolved?.(updated);
+    }catch(e){setError(e.message);setMessage('');}finally{setBusy(false);}
+  }
   const locked=disabled||busy;
   return <section className="merge-resolver" aria-label="Resolver merge">
     <h3>Resolver merge</h3>
+    {pendingCount>1&&<div className="merge-combine-offer"><strong>Resolver os {pendingCount} commits pendentes de uma vez</strong>
+      <p>Reúna a seleção restante em um único commit para visualizar os conflitos de todos os arquivos juntos.</p>
+      <button className="primary small" disabled={locked||confirmCombine} onClick={()=>{setConfirmCombine(true);setConfirmAbort(false);}}>Juntar commits pendentes</button>
+      {confirmCombine&&<div role="group" aria-label="Confirmar aplicação conjunta"><p>As resoluções do commit em andamento serão descartadas e os conflitos serão recalculados para o conjunto. Os commits anteriores aplicados serão preservados. O resultado será um único commit.</p>
+        <div className="merge-actions"><button className="secondary small" disabled={locked} onClick={()=>setConfirmCombine(false)}>Manter individual</button>
+          <button className="primary small" disabled={locked} onClick={combine}>Confirmar aplicação única</button></div></div>}
+    </div>}
     <p>Left (esquerda): branch de destino. Right (direita): commit aplicado. As partes sem conflito serão preservadas.</p>
-    <p className="merge-context">Destino: <strong>{targetBranch}</strong><br/>Commit aplicado: <code>{conflictCommit?.hash?.slice(0,12)}</code> {conflictCommit?.message}</p>
+    <header className="merge-current-commit">
+      <span className="merge-current-label">RESOLVENDO AGORA - COMMIT {commits.findIndex(c=>c.hash===conflictCommit?.hash)+1} DE {commits.length}</span>
+      <h4>{conflictCommit?.message?.split('\n')[0]}</h4>
+      {conflictCommit?.message?.includes('\n')&&<details open><summary>Commits de origem incluídos nesta aplicação</summary><pre className="merge-origin-commits">{conflictCommit.message.split('\n').slice(1).join('\n').trim()}</pre></details>}
+      <code className="merge-full-hash">{conflictCommit?.hash}</code>
+      <dl className="merge-branches"><div><dt>Left: manter destino</dt><dd>{targetBranch}</dd></div>
+        <div><dt>Right: receber este commit</dt><dd>{sourceBranch}</dd></div></dl>
+    </header>
+    <details className="merge-queue"><summary>Sequência selecionada: {commits.length} commits</summary>
+      <ol>{commits.map((commit,index)=><li key={commit.hash} aria-current={commit.hash===conflictCommit?.hash?'step':undefined}>
+        <strong>{index+1}. {commit.message.split('\n')[0]}</strong><span>{displayState(commit.state)}{commit.hash===conflictCommit?.hash?' - resolvendo agora':''}</span><code>{commit.hash}</code>
+      </li>)}</ol>
+    </details>
     <div className="merge-actions"><button className="secondary small" disabled={locked} onClick={refresh}>Atualizar conflitos</button>
       <button className="secondary small" disabled={locked||!files?.length} onClick={()=>all('left')}>Aceitar todos Left</button>
       <button className="secondary small" disabled={locked||!files?.length} onClick={()=>all('right')}>Aceitar todos Right</button>
+      <button className="primary small" disabled={locked||!files?.length||files.some(file=>file.unsupported||!file.hunks.every((_,i)=>choices[file.path]?.[i]))} onClick={saveAll}>Salvar todos os arquivos resolvidos</button>
       <button className="merge-abort small" disabled={locked||confirmAbort} onClick={()=>setConfirmAbort(true)}>Cancelar cherry-pick</button></div>
     {confirmAbort&&<div className="merge-abort-confirm" role="group" aria-label="Confirmar cancelamento do cherry-pick">
       <strong>Cancelar o cherry-pick atual?</strong>

@@ -179,6 +179,37 @@ class ConflictIdeRunTest {
         assertEquals(head,command("rev-parse","HEAD"));
         assertEquals("",git.operation(repo));
     }
+    @Test void jointExecutionCombinesOnlyRemainingSelectionAndRetainsUnselectedCandidates() throws Exception {
+        command("cherry-pick","--abort");command("switch","-q","origem");
+        String second=commit("source again");
+        Files.writeString(repo.resolve("excluded.txt"),"not selected\n");command("add","excluded.txt");command("commit","-qm","not selected");
+        String excluded=command("rev-parse","HEAD");command("switch","-q","destino");
+        plan=git.prepare(repo.toString(),"origem","destino",LocalDate.now().plusDays(1)).inEnvironment(plan.environmentId(),plan.environmentRevision());
+        assertNotEquals(0,runner.run(repo,"cherry-pick",conflictHash).code());
+        id=UUID.randomUUID().toString();String now=Instant.now().toString();
+        store.save(new RunService.StoredExecution(plan,new RunView(id,"CONFLICT",false,repo.toString(),plan.sourceBranch(),plan.targetBranch(),now,now,"unused.log",
+                List.of(new CommitProgress(conflictHash,"source","CONFLICT",""),new CommitProgress(second,"source again","PENDING","")),
+                List.of(),owner,plan.id(),plan.environmentId(),"IDE fixture")));
+        jobs.close();jobs=new RunService(git,properties,store,environments);
+        assertEquals(404,assertThrows(AppException.class,()->jobs.combineConflict(id,reader)).status());
+        var combined=jobs.combineConflict(id,owner);
+        assertNotEquals(id,combined.id());
+        long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        do { combined=jobs.get(combined.id(),owner);if(combined.state().equals("RUNNING"))Thread.sleep(20);else break; }
+        while(System.nanoTime()<deadline);
+        assertEquals("CONFLICT",combined.state());assertEquals(1,combined.commits().size());
+        assertTrue(combined.commits().get(0).message().contains(conflictHash));
+        assertTrue(combined.commits().get(0).message().contains(second));
+        assertFalse(combined.commits().get(0).message().contains(excluded));
+        assertEquals("INTERRUPTED",jobs.get(id,owner).state());
+        var file=jobs.mergeFiles(combined.id(),owner).get(0);
+        assertEquals("source again\n",file.hunks().get(0).right());
+        var completed=jobs.resolveMerge(combined.id(),owner,new RunService.MergeChoice(file.path(),file.version(),List.of("right")));
+        assertEquals("COMPLETED",completed.state());
+        assertEquals("1",command("rev-list","--count",head+"..HEAD"));
+        assertEquals(List.of(excluded),jobs.remaining(combined.id(),owner).commits().stream().map(Commit::hash).toList());
+        assertFalse(Files.exists(repo.resolve("excluded.txt")));
+    }
     @Test void staleMergeCannotOverwriteExternalEdits() throws Exception {
         var file=jobs.mergeFiles(id,owner).get(0);
         Files.writeString(repo.resolve(file.path()),"external edit\n");

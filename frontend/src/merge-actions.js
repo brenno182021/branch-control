@@ -8,3 +8,7 @@ export function mergeSelectionSummary(hunks,choices=[]) {
 export function abortCherryPick(runId,api=request) {
   return api('/runs/'+encodeURIComponent(runId)+'/abort',{method:'POST'});
 }
+
+export function combinePendingCommits(runId,api=request) {
+  return api('/runs/'+encodeURIComponent(runId)+'/combine',{method:'POST'});
+}

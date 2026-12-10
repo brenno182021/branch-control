@@ -199,6 +199,14 @@ A conta escolhida precisa ter acesso ao modelo baixado. Se mudar de conta, prepa
 | Contexto sem permissão ou prévia expirada | Selecione um ambiente permitido e atualize a prévia; o chat revalida os acessos |
 | Funciona conectado, mas não após reiniciar | Conta, disparador e ação da tarefa; acesso aos modelos e variáveis da conta |
 
+## Resolver a seleção em uma única aplicação
+
+Na seleção de commits, a opção **Aplicação única** reúne os hashes selecionados em um único commit final. Os conflitos do resultado conjunto aparecem na mesma tela, por arquivo, com escolhas Left/Right e o botão **Salvar todos os arquivos resolvidos**. O cabeçalho identifica o commit conjunto e lista os hashes e descrições de todos os commits de origem. A simulação mantém a validação individual da seleção exigida para usuários comuns.
+
+Se uma execução individual já estiver parada por conflito, abra-a no histórico e use **Juntar commits pendentes**. A preparação acontece antes de cancelar o cherry-pick atual. Após confirmar, as resoluções do commit em andamento serão descartadas e recalculadas para o conjunto; os commits anteriores já aplicados permanecem separados. Os candidatos não selecionados continuam disponíveis na lista após a conclusão.
+
+Caso a seleção não possa ser reconstruída por depender de commits não selecionados, o sistema informa o problema e preserva o conflito atual. Inclua as dependências ou mantenha a aplicação individual.
+
 ## Abrir a IDE para resolver conflitos no servidor Windows
 
 Durante um **conflito de aplicação real**, a tela pode mostrar a seleção **IDE no servidor** e o botão **Abrir na IDE**, com IntelliJ IDEA, Eclipse e/ou VS Code. A opção aparece para o responsável pela execução com permissão **Aplicar**, ou para o ADM, conforme as IDEs configuradas e o estado atual do repositório. O botão não aparece em simulações: a cópia temporária já foi descartada.
