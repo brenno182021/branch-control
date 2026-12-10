@@ -64,6 +64,81 @@ class ConflictIdeRunTest {
                 List.of(new CommitProgress(conflictHash,"source","CONFLICT","")),List.of(),responsible,plan.id(),plan.environmentId(),"IDE fixture");
         store.save(new RunService.StoredExecution(plan,run));return runId;
     }
+    @Test void resolvesTextConflictAndStagesOnlySelectedFile() throws Exception {
+        var file=jobs.mergeFiles(id,owner).get(0);
+        assertEquals("target\n",file.hunks().get(0).left());
+        assertEquals("source\n",file.hunks().get(0).right());
+        assertEquals(404,assertThrows(AppException.class,()->jobs.resolveMerge(id,reader,new RunService.MergeChoice(file.path(),file.version(),List.of("right")))).status());
+        assertEquals(409,assertThrows(AppException.class,()->jobs.resolveMerge(id,owner,new RunService.MergeChoice("../outside",file.version(),List.of("right")))).status());
+        Files.writeString(repo.resolve("unrelated.txt"),"untouched");
+        var completed=jobs.resolveMerge(id,owner,new RunService.MergeChoice(file.path(),file.version(),List.of("right")));
+        assertEquals("COMPLETED",completed.state());
+        assertEquals("APPLIED",completed.commits().get(0).state());
+        assertEquals(command("rev-parse","HEAD"),completed.commits().get(0).newHash());
+        assertEquals("source\n",Files.readString(repo.resolve(file.path())));
+        assertEquals("",command("diff","--name-only","--diff-filter=U"));
+        assertEquals("",command("diff","--cached","--name-only"));
+        assertNotEquals(0,runner.run(repo,"rev-parse","--verify","CHERRY_PICK_HEAD").code());
+        assertEquals("untouched",Files.readString(repo.resolve("unrelated.txt")));
+    }
+    @Test void acceptingLeftContinuesEvenWhenResolutionIsEmpty() throws Exception {
+        var file=jobs.mergeFiles(id,owner).get(0);
+        var completed=jobs.resolveMerge(id,owner,new RunService.MergeChoice(file.path(),file.version(),List.of("left")));
+        assertEquals("COMPLETED",completed.state());
+        assertEquals("target\n",Files.readString(repo.resolve("conflict.txt")));
+        assertNotEquals(head,command("rev-parse","HEAD"));
+        assertNotEquals(0,runner.run(repo,"rev-parse","--verify","CHERRY_PICK_HEAD").code());
+    }
+    @Test void waitsUntilAllFilesAreResolvedBeforeContinuing() throws Exception {
+        command("cherry-pick","--abort");
+        command("switch","-q","origem");
+        Files.writeString(repo.resolve("second.txt"),"source second\n");command("add","second.txt");command("commit","-qm","second source");
+        command("switch","-q","destino");
+        Files.writeString(repo.resolve("second.txt"),"target second\n");command("add","second.txt");command("commit","-qm","second target");
+        head=command("rev-parse","HEAD");
+        // Create a single commit that changes both files relative to the base.
+        command("switch","-q","origem");command("reset","--soft",conflictHash+"^");command("commit","-qm","both source");
+        conflictHash=command("rev-parse","HEAD");command("switch","-q","destino");
+        plan=git.prepare(repo.toString(),"origem","destino",LocalDate.now().plusDays(1)).inEnvironment(plan.environmentId(),plan.environmentRevision());
+        assertNotEquals(0,runner.run(repo,"cherry-pick",conflictHash).code());
+        id=snapshot("CONFLICT",false);jobs.close();jobs=new RunService(git,properties,store,environments);
+        var files=jobs.mergeFiles(id,owner);assertEquals(2,files.size());
+        var first=files.get(0);
+        assertEquals("CONFLICT",jobs.resolveMerge(id,owner,new RunService.MergeChoice(first.path(),first.version(),List.of("right"))).state());
+        assertEquals(head,command("rev-parse","HEAD"));
+        var last=files.get(1);
+        assertEquals("COMPLETED",jobs.resolveMerge(id,owner,new RunService.MergeChoice(last.path(),last.version(),List.of("right"))).state());
+    }
+    @Test void resumesOnlyOriginallySelectedPendingCommits() throws Exception {
+        command("cherry-pick","--abort");command("switch","-q","origem");
+        Files.writeString(repo.resolve("pending.txt"),"pending selected\n");command("add","pending.txt");command("commit","-qm","pending selected");
+        String pendingHash=command("rev-parse","HEAD");
+        Files.writeString(repo.resolve("not-selected.txt"),"not selected\n");command("add","not-selected.txt");command("commit","-qm","not selected");
+        command("switch","-q","destino");
+        plan=git.prepare(repo.toString(),"origem","destino",LocalDate.now().plusDays(1)).inEnvironment(plan.environmentId(),plan.environmentRevision());
+        assertNotEquals(0,runner.run(repo,"cherry-pick",conflictHash).code());
+        id=UUID.randomUUID().toString();String now=Instant.now().toString();
+        store.save(new RunService.StoredExecution(plan,new RunView(id,"CONFLICT",false,repo.toString(),plan.sourceBranch(),plan.targetBranch(),now,now,"unused.log",
+                List.of(new CommitProgress(conflictHash,"source","CONFLICT",""),new CommitProgress(pendingHash,"pending selected","PENDING","")),
+                List.of(),owner,plan.id(),plan.environmentId(),"IDE fixture")));
+        jobs.close();jobs=new RunService(git,properties,store,environments);
+        var file=jobs.mergeFiles(id,owner).get(0);
+        jobs.resolveMerge(id,owner,new RunService.MergeChoice(file.path(),file.version(),List.of("right")));
+        long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        RunView done;
+        do { done=jobs.get(id,owner); if(List.of("QUEUED","RUNNING").contains(done.state()))Thread.sleep(20); else break; }
+        while(System.nanoTime()<deadline);
+        assertEquals("COMPLETED",done.state());assertEquals(2,done.commits().size());
+        assertTrue(done.commits().stream().allMatch(c->c.state().equals("APPLIED")));
+        assertEquals("pending selected\n",Files.readString(repo.resolve("pending.txt")));
+        assertFalse(Files.exists(repo.resolve("not-selected.txt")));
+    }
+    @Test void staleMergeCannotOverwriteExternalEdits() throws Exception {
+        var file=jobs.mergeFiles(id,owner).get(0);
+        Files.writeString(repo.resolve(file.path()),"external edit\n");
+        assertEquals(409,assertThrows(AppException.class,()->jobs.resolveMerge(id,owner,new RunService.MergeChoice(file.path(),file.version(),List.of("left")))).status());
+        assertEquals("external edit\n",Files.readString(repo.resolve(file.path())));
+    }
     @Test void launchesOwnedCurrentConflictUnderRepoLockAndAuditsWithoutChangingGit() {
         assertTrue(jobs.ideOptions(id,owner,ide).available());
         String status=command("status","--porcelain");

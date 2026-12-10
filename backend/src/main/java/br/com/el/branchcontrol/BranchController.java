@@ -66,6 +66,13 @@ public class BranchController {
     @PostMapping("/runs/{id}/remaining") public Models.Plan remaining(@PathVariable String id,Authentication auth) {
         var actor=AuthController.actor(auth); return plans.save(runs.remaining(id,actor),actor);
     }
+    @GetMapping("/runs/{id}/conflicts") public List<RunService.MergeFile> conflicts(@PathVariable String id,Authentication auth) {
+        return runs.mergeFiles(id,AuthController.actor(auth));
+    }
+    public record MergeRequest(@NotBlank String path,@NotBlank String version,@NotEmpty @Size(max=10000) List<@Pattern(regexp="left|right") String> choices) {}
+    @PostMapping("/runs/{id}/conflicts") public Models.RunView resolveConflict(@PathVariable String id,@Valid @RequestBody MergeRequest request,Authentication auth) {
+        return runs.resolveMerge(id,AuthController.actor(auth),new RunService.MergeChoice(request.path(),request.version(),request.choices()));
+    }
     public record PushRequest(@NotBlank @Pattern(regexp="[a-f0-9]{40}|[a-f0-9]{64}") String expectedHead) {}
     @GetMapping("/runs/{id}/push-preview") public RunService.PushPreview pushPreview(@PathVariable String id,Authentication auth) {
         return runs.pushPreview(id,AuthController.actor(auth));

@@ -15,13 +15,14 @@ test('simulation conflict explains discarded copy and guides a new simulation',(
   assert.doesNotMatch(JSON.stringify(help),/git add|--continue|--abort|D:\/repo-do-servidor/);
 });
 
-test('real conflict retains manual recovery instructions in the server checkout',()=>{
+test('real conflict explains automatic continuation after saving the last file',()=>{
   const help=conflictGuidance({state:'CONFLICT',simulation:false,repositoryPath:'D:/repo-do-servidor'});
   assert.match(help.title,/aplicação/i);
   assert.match(help.introduction,/servidor/);
   assert.equal(help.repositoryPath,'D:/repo-do-servidor');
-  assert.ok(help.commands.includes('git status'));
-  assert.ok(help.commands.includes('git cherry-pick --continue'));
+  assert.match(help.steps.join(' '),/continua automaticamente/);
+  assert.match(help.steps.join(' '),/selecionados restantes/);
+  assert.deepEqual(help.commands,[]);
   assert.equal(help.abortCommand,'git cherry-pick --abort');
   assert.match(help.abortExplanation,/anteriores/);
 });

@@ -26,11 +26,12 @@ export function conflictGuidance(run) {
   };
   return {
     title:'A aplicação foi interrompida por conflito.',
-    introduction:'O conflito permanece no repositório do servidor. Abra essa pasta no servidor e resolva os arquivos na IDE.',
+    introduction:'O conflito permanece no repositório do servidor. Selecione Left ou Right abaixo para resolver os trechos, ou abra a pasta na IDE.',
     repositoryPath:run.repositoryPath,
-    steps:['Confira o estado, marque os arquivos resolvidos e continue o cherry-pick.',
-      'Depois gere uma nova prévia dos commits restantes e faça a simulação exigida para sua conta.'],
-    commands:['git status','git add caminho/do/arquivo','git cherry-pick --continue'],
+    steps:['Salve cada arquivo após escolher os trechos Left ou Right.',
+      'Ao salvar o último arquivo, o cherry-pick continua automaticamente e os commits selecionados restantes são retomados.',
+      'Se houver outro conflito, resolva os novos trechos para continuar. Arquivos resolvidos pela IDE exigem finalização no servidor.'],
+    commands:[],
     abortCommand:'git cherry-pick --abort',
     abortExplanation:'cancela somente o commit em andamento; os commits anteriores já aplicados permanecem.'
   };

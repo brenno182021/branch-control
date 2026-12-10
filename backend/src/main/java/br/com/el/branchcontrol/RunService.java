@@ -80,14 +80,17 @@ public class RunService implements AutoCloseable {
         });
     }
 
-    private void execute(Execution run, List<Commit> selection) {
+    private void execute(Execution run, List<Commit> selection) { execute(run,selection,false); }
+    private void execute(Execution run, List<Commit> selection, boolean resumed) {
         ReentrantLock lock = null;
         boolean acquired = false;
         Path sandbox = null;
         try {
             if(environments!=null) environments.validatePlan(run.actor,run.plan,run.simulation?Permissions.SIMULATE:Permissions.APPLY);
             Path repo = git.resolveRepository(run.plan.repositoryPath());
-            lock = git.lock(repo); acquired = lock.tryLock();
+            lock = git.lock(repo);
+            if(resumed) { lock.lockInterruptibly(); acquired=true; }
+            else acquired = lock.tryLock();
             if (!acquired) { run.finish("FAILED", "Há outra operação em andamento neste repositório."); return; }
             run.state("RUNNING");
             run.log("Responsável: " + run.actor.username() + " / " + run.actor.group());
@@ -106,8 +109,9 @@ public class RunService implements AutoCloseable {
                 git.runner().require(sandbox, "checkout", "--detach", run.plan.targetHead());
                 working = sandbox;
                 run.log("Simulação em cópia temporária isolada; checkout original preservado.");
-            } else git.validateExecution(run.plan);
-            String expectedHead = run.plan.targetHead();
+            } else if(resumed) validateContinuation(run,run.actor,Permissions.APPLY,true);
+            else git.validateExecution(run.plan);
+            String expectedHead = resumed ? appliedHead(run) : run.plan.targetHead();
             for (Commit commit : selection) {
                 if (!run.simulation) git.validateStep(repo, run.plan.targetBranch(), expectedHead);
                 String state = git.pickState(working, commit.hash(), "HEAD");
@@ -219,6 +223,105 @@ public class RunService implements AutoCloseable {
             return action.apply(run,new ConflictContext(repo,first));
         }finally{lock.unlock();}
     }
+    public record MergeFile(String path, String version, List<MergeText.Hunk> hunks, String unsupported) {}
+    public record MergeChoice(String path, String version, List<String> choices) {}
+    private Path mergePath(Path repo, String name) {
+        Path file=repo.resolve(name).normalize();
+        if(!file.startsWith(repo) || file.equals(repo) || name.contains("\\") || file.startsWith(repo.resolve(".git")))
+            throw AppException.bad("Caminho de arquivo inválido.");
+        for(Path part=file; !part.equals(repo); part=part.getParent())
+            if(Files.isSymbolicLink(part)) throw AppException.bad("Links simbólicos devem ser resolvidos na IDE.");
+        return file;
+    }
+    private String mergeContent(Path file) throws IOException {
+        if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS) || Files.size(file)>2_000_000)
+            throw AppException.bad("Arquivo ausente, especial ou maior que 2 MB. Resolva na IDE.");
+        String text=Files.readString(file,StandardCharsets.UTF_8);
+        if(text.indexOf(0)>=0) throw AppException.bad("Arquivo binário. Resolva na IDE.");
+        return text;
+    }
+    private String mergeVersion(String text) {
+        try { return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))); }
+        catch(java.security.NoSuchAlgorithmException ex) { throw new IllegalStateException(ex); }
+    }
+    public List<MergeFile> mergeFiles(String id, Actor actor) {
+        return withIdeConflict(id,actor,(run,context)->{
+            var files=new ArrayList<MergeFile>();
+            for(String name:git.runner().require(context.repository(),"diff","--name-only","--diff-filter=U","-z").output().split("\\x00")) {
+                if(name.isEmpty())continue;
+                try {
+                    String stages=git.runner().require(context.repository(),"--literal-pathspecs","ls-files","--unmerged","--",name).output();
+                    if(stages.lines().count()!=3 || stages.lines().anyMatch(line->!line.startsWith("100644 ") && !line.startsWith("100755 ")))
+                        throw AppException.bad("Conflito estrutural ou arquivo especial. Resolva na IDE.");
+                    String text=mergeContent(mergePath(context.repository(),name));
+                    var hunks=MergeText.parse(text);
+                    files.add(new MergeFile(name,mergeVersion(text),hunks,hunks.isEmpty()?"Conflito sem trechos de texto (exclusão, renomeação ou binário). Resolva na IDE.":""));
+                } catch(IOException | AppException ex) { files.add(new MergeFile(name,"",List.of(),"Este arquivo precisa ser resolvido na IDE: "+ex.getMessage())); }
+            }
+            return files;
+        });
+    }
+    public RunView resolveMerge(String id, Actor actor, MergeChoice choice) {
+        return withIdeConflict(id,actor,(run,context)->{
+            Path repo=context.repository();
+            var names=Arrays.asList(git.runner().require(repo,"diff","--name-only","--diff-filter=U","-z").output().split("\\x00"));
+            if(!names.contains(choice.path()))throw AppException.conflict("O arquivo não está mais em conflito. Atualize a lista.");
+            Path file=mergePath(repo,choice.path());
+            // Only ordinary text content conflicts can be handled here; other index modes need the IDE.
+            String stages=git.runner().require(repo,"--literal-pathspecs","ls-files","--unmerged","--",choice.path()).output();
+            if(stages.lines().count()!=3 || stages.lines().anyMatch(line->!line.startsWith("100644 ") && !line.startsWith("100755 ")))
+                throw AppException.bad("Arquivo especial. Resolva na IDE.");
+            try {
+                String text=mergeContent(file);
+                if(!mergeVersion(text).equals(choice.version()))throw AppException.conflict("O arquivo mudou. Atualize os conflitos antes de salvar.");
+                String resolved=MergeText.resolve(text,choice.choices());
+                run.log("RESOLUÇÃO DE MERGE: "+choice.path()+" / "+choice.choices()+" por "+actor.username());
+                Files.writeString(file,resolved,StandardCharsets.UTF_8);
+                git.runner().require(repo,"--literal-pathspecs","add","--",choice.path());
+            }catch(IOException ex){throw new AppException(422,"Não foi possível salvar o arquivo. Confira git status.");}
+            if(git.runner().require(repo,"diff","--name-only","--diff-filter=U","-z").output().isEmpty()) {
+                continueResolvedMerge(run,repo,actor);
+            }
+            return run.view(true);
+        });
+    }
+
+    private void continueResolvedMerge(Execution run, Path repo, Actor actor) {
+        validateContinuation(run,actor,Permissions.APPLY,false);
+        var conflict=run.view(false).commits().stream().filter(c->c.state().equals("CONFLICT")).findFirst().orElseThrow();
+        var commit=run.plan.commits().stream().filter(c->c.hash().equals(conflict.hash())).findFirst().orElseThrow();
+        run.log("CONTINUAÇÃO AUTOMÁTICA: git cherry-pick --continue por "+actor.username());
+        try {
+            // Disables the interactive commit editor, including editors configured in the repository.
+            var result=git.runner().run(repo,Map.of("GIT_EDITOR","true"),"-c","core.editor=true","cherry-pick","--continue","--no-gpg-sign");
+            result.combined().lines().filter(line->!line.isBlank()).forEach(run::log);
+            if(result.code()!=0) {
+                // Accepting Left everywhere may leave an empty changeset. Keep an empty commit
+                // so the explicit resolution is recorded and the original hash remains traceable.
+                if(!git.runner().require(repo,"diff","--name-only","--diff-filter=U","-z").output().isEmpty()
+                        || git.runner().run(repo,"diff","--cached","--quiet").code()!=0
+                        || !git.operation(repo).equals("CHERRY_PICK_HEAD"))
+                    throw new AppException(422,"O Git não conseguiu continuar o cherry-pick. Confira o log.");
+                git.runner().require(repo,Map.of("GIT_EDITOR","true"),"commit","--allow-empty","--no-edit","--no-gpg-sign");
+                run.log("Resolução sem alterações: commit vazio registrado para manter a rastreabilidade.");
+            }
+            String head=git.runner().require(repo,"rev-parse","HEAD").output().strip();
+            if(!git.operation(repo).isEmpty())throw AppException.conflict("O Git ainda possui uma operação pendente após continuar. Confira o log.");
+            run.progress(commit,"APPLIED",head);
+            run.log("APLICADO APÓS MERGE: "+commit.hash()+" -> "+head);
+            Set<String> pending=new HashSet<>();
+            run.view(false).commits().stream().filter(c->c.state().equals("PENDING")).forEach(c->pending.add(c.hash()));
+            List<Commit> remaining=run.plan.commits().stream().filter(c->pending.contains(c.hash())).toList();
+            if(remaining.isEmpty())run.finish("COMPLETED","Aplicação concluída após resolução dos conflitos. Nenhum push foi executado.");
+            else {
+                run.state("RUNNING");
+                executor.submit(()->execute(run,remaining,true));
+            }
+        } catch(RuntimeException ex) {
+            run.finish("FAILED","Falha ao continuar automaticamente: "+ex.getMessage());
+        }
+    }
+
     public LocalIdeService.Options ideOptions(String id,Actor actor,LocalIdeService ide) {
         return withIdeConflict(id,actor,(run,context)->ide.options(context));
     }
@@ -340,7 +443,7 @@ public class RunService implements AutoCloseable {
         synchronized void persist() {
             store.save(new StoredExecution(plan, view(false)));
         }
-        synchronized void state(String value) { state = value; persist(); }
+        synchronized void state(String value) { state = value; if(value.equals("RUNNING"))finishedAt=""; persist(); }
         synchronized void progress(Commit commit, String value, String newHash) {
             for (int i = 0; i < commits.size(); i++) if (commits.get(i).hash().equals(commit.hash())) {
                 commits.set(i, new CommitProgress(commit.hash(), commit.message(), value, newHash)); persist(); return;

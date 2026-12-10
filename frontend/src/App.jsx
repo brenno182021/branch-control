@@ -5,6 +5,7 @@ import {displayState, formatDate, isActiveRun, localDate, selectedInPlanOrder, t
 import {completeRun, keepPendingSelection, canOfferPush, sendConfirmedPush} from './run-completion.js';
 import AssistantChat from './AssistantChat.jsx';
 import ConflictIde from './ConflictIde.jsx';
+import MergeResolver from './MergeResolver.jsx';
 
 function BranchIcon() {
   return <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -135,7 +136,7 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
     }
     poll();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [run?.id]);
+  }, [run?.id, run?.state]);
 
   useEffect(() => {
     if (followLog && logPanel.current) logPanel.current.scrollTop = logPanel.current.scrollHeight;
@@ -320,6 +321,9 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
         {conflictHelp && <div className="conflict-help"><strong>{conflictHelp.title}</strong>
           <p>{conflictHelp.introduction}</p>
           {conflictHelp.repositoryPath && <p>Pasta no servidor: <code>{conflictHelp.repositoryPath}</code></p>}
+          <MergeResolver run={run} user={user} environment={environment} disabled={locked} onResolved={updated=>{
+            pendingCompletion.current=updated.id;setRun(updated);
+          }}/>
           <ConflictIde run={run} user={user} environment={environment} disabled={locked}/>
           <ol>{conflictHelp.steps.map(step=><li key={step}>{step}</li>)}</ol>
           {conflictHelp.commands.length>0 && <pre>{conflictHelp.commands.join('\n')}</pre>}
