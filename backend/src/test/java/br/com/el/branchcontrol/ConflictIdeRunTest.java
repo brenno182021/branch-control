@@ -133,6 +133,52 @@ class ConflictIdeRunTest {
         assertEquals("pending selected\n",Files.readString(repo.resolve("pending.txt")));
         assertFalse(Files.exists(repo.resolve("not-selected.txt")));
     }
+    @Test void resolvedStagedConflictCanBeRecoveredWithoutListingAgain() throws Exception {
+        Files.writeString(repo.resolve("conflict.txt"),"source\n");command("add","conflict.txt");
+        assertTrue(jobs.mergeFiles(id,owner).isEmpty());
+        assertEquals(404,assertThrows(AppException.class,()->jobs.continueMerge(id,reader)).status());
+        var completed=jobs.continueMerge(id,owner);
+        assertEquals("COMPLETED",completed.state());
+        assertEquals("APPLIED",completed.commits().get(0).state());
+        assertNotEquals(0,runner.run(repo,"rev-parse","--verify","CHERRY_PICK_HEAD").code());
+    }
+    @Test void recoveryRefusesUnresolvedFilesWithoutChangingHead() {
+        assertEquals(409,assertThrows(AppException.class,()->jobs.continueMerge(id,owner)).status());
+        assertEquals(head,command("rev-parse","HEAD"));
+        assertEquals(conflictHash,command("rev-parse","CHERRY_PICK_HEAD"));
+    }
+    @Test void failedHistoricalRunWithActiveCherryPickCanBeRecovered() throws Exception {
+        id=snapshot("FAILED",false);jobs.close();jobs=new RunService(git,properties,store,environments);
+        Files.writeString(repo.resolve("conflict.txt"),"source\n");command("add","conflict.txt");
+        assertTrue(jobs.mergeFiles(id,owner).isEmpty());
+        assertEquals("COMPLETED",jobs.continueMerge(id,owner).state());
+    }
+    @Test void abortCancelsOnlyCurrentCommitAndRetainsPendingSelection() throws Exception {
+        String originalTarget=Files.readString(repo.resolve("conflict.txt"));
+        assertTrue(originalTarget.contains("<<<<<<<"));
+        var result=jobs.abortMerge(id,owner);
+        assertEquals("INTERRUPTED",result.state());
+        assertEquals("PENDING",result.commits().get(0).state());
+        assertEquals(head,command("rev-parse","HEAD"));
+        assertEquals("target\n",Files.readString(repo.resolve("conflict.txt")));
+        assertEquals("",git.operation(repo));
+        assertTrue(jobs.log(id,owner).contains("CANCELAMENTO SOLICITADO"));
+        assertEquals(409,assertThrows(AppException.class,()->jobs.abortMerge(id,owner)).status());
+    }
+    @Test void abortRejectsAnotherOwnerAndReplacedCherryPick() throws Exception {
+        assertEquals(404,assertThrows(AppException.class,()->jobs.abortMerge(id,reader)).status());
+        assertEquals(conflictHash,command("rev-parse","CHERRY_PICK_HEAD"));
+        command("cherry-pick","--abort");
+        assertEquals(409,assertThrows(AppException.class,()->jobs.abortMerge(id,owner)).status());
+        assertEquals(head,command("rev-parse","HEAD"));
+    }
+    @Test void abortAlsoWorksAfterAllFilesHaveBeenStaged() throws Exception {
+        Files.writeString(repo.resolve("conflict.txt"),"source\n");command("add","conflict.txt");
+        assertEquals("INTERRUPTED",jobs.abortMerge(id,owner).state());
+        assertEquals("target\n",Files.readString(repo.resolve("conflict.txt")));
+        assertEquals(head,command("rev-parse","HEAD"));
+        assertEquals("",git.operation(repo));
+    }
     @Test void staleMergeCannotOverwriteExternalEdits() throws Exception {
         var file=jobs.mergeFiles(id,owner).get(0);
         Files.writeString(repo.resolve(file.path()),"external edit\n");

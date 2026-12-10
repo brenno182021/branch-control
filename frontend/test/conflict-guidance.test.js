@@ -31,3 +31,11 @@ test('conflict help is hidden for other states and missing runs',()=>{
   for(const run of [null,{state:'RUNNING'},{state:'COMPLETED',simulation:true},{state:'FAILED'}])
     assert.equal(conflictGuidance(run),null);
 });
+
+test('failed and interrupted runs retain recovery when a commit is still in conflict',()=>{
+  for(const state of ['FAILED','INTERRUPTED']){
+    assert.ok(conflictGuidance({state,simulation:false,commits:[{state:'CONFLICT'}]}));
+    assert.equal(conflictGuidance({state,simulation:false,commits:[{state:'APPLIED'}]}),null);
+    assert.equal(conflictGuidance({state,simulation:true,commits:[{state:'CONFLICT'}]}),null);
+  }
+});

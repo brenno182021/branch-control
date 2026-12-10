@@ -13,7 +13,7 @@ export function isActiveRun(run) {
 }
 
 export function conflictGuidance(run) {
-  if (run?.state !== 'CONFLICT') return null;
+  if (run?.state !== 'CONFLICT' && !(run && !run.simulation && ['FAILED','INTERRUPTED'].includes(run.state) && run.commits?.some(c=>c.state==='CONFLICT'))) return null;
   if (run.simulation) return {
     title:'A simulação encontrou um conflito.',
     introduction:'O conflito ocorreu em uma cópia temporária, descartada ao terminar. O repositório original foi preservado.',

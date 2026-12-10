@@ -85,6 +85,8 @@ No Linux:
 
 A execução usa diretamente o banco configurado, sem perfil de teste. As tabelas precisam estar criadas antes de iniciar. Alterações futuras de estrutura são responsabilidade do programador e devem ser aplicadas manualmente no banco, com backup.
 
+Os scripts de inicialização verificam se o JAR está ausente ou se os fontes foram alterados após a compilação. Nesse caso, recompilam antes de iniciar, incluindo a interface. Após atualizar uma versão que já estava aberta, encerre o processo anterior, execute `iniciar.bat` (Windows) ou `./iniciar.sh` (Linux) e atualize a página com Ctrl+F5.
+
 Abra [http://127.0.0.1:8087](http://127.0.0.1:8087) no próprio servidor e cadastre o primeiro administrador global. Não há conta inicial predefinida. Depois cadastre usuários e ambientes conforme [as permissões](docs/environments.md).
 
 Pessoas sem conta podem usar **Solicitar acesso** na tela de login. O ADM e os membros de ambientes com **Aprovar novos usuários** recebem as pendências e escolhem o ambiente inicial ao aprovar. A pessoa só consegue entrar depois da aprovação. Veja [solicitações de acesso](docs/access-requests.md).

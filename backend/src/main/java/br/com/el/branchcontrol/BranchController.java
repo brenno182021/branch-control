@@ -69,6 +69,12 @@ public class BranchController {
     @GetMapping("/runs/{id}/conflicts") public List<RunService.MergeFile> conflicts(@PathVariable String id,Authentication auth) {
         return runs.mergeFiles(id,AuthController.actor(auth));
     }
+    @PostMapping("/runs/{id}/abort") public Models.RunView abortMerge(@PathVariable String id,Authentication auth) {
+        return runs.abortMerge(id,AuthController.actor(auth));
+    }
+    @PostMapping("/runs/{id}/continue") public Models.RunView continueMerge(@PathVariable String id,Authentication auth) {
+        return runs.continueMerge(id,AuthController.actor(auth));
+    }
     public record MergeRequest(@NotBlank String path,@NotBlank String version,@NotEmpty @Size(max=10000) List<@Pattern(regexp="left|right") String> choices) {}
     @PostMapping("/runs/{id}/conflicts") public Models.RunView resolveConflict(@PathVariable String id,@Valid @RequestBody MergeRequest request,Authentication auth) {
         return runs.resolveMerge(id,AuthController.actor(auth),new RunService.MergeChoice(request.path(),request.version(),request.choices()));
