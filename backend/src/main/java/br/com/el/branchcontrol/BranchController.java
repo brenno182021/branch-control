@@ -36,6 +36,26 @@ public class BranchController {
         environments.branch(actor,env,request.targetBranch(),true);
         git.switchBranch(env.repositoryPath(),request.targetBranch());return environments.open(actor,env.id());
     }
+    public record VersionBranchRequest(@NotBlank String environmentId,@NotBlank String branch,
+                                       @NotBlank String release,@NotBlank String releaseHead) {}
+    private java.util.function.Consumer<GitService.VersionBranchPreview> authorizeVersion(Models.Actor actor, EnvironmentStore.Environment env) {
+        return preview -> {
+            if (!environments.administrator(actor) && (!EnvironmentStore.allows(env,"refs/heads/"+preview.branch())
+                    || !EnvironmentStore.allows(env,preview.release())))
+                throw new AppException(403,"A branch da versão ou a release não está autorizada neste ambiente.");
+        };
+    }
+    @PostMapping("/repositories/version-preview") public GitService.VersionBranchPreview versionPreview(@Valid @RequestBody RepositoryRequest request,Authentication auth) {
+        var actor=AuthController.actor(auth);var env=environments.require(actor,request.environmentId(),Permissions.FETCH);
+        environments.require(actor,env.id(),Permissions.SWITCH);
+        return git.versionBranchPreview(env.repositoryPath(),authorizeVersion(actor,env));
+    }
+    @PostMapping("/repositories/version") public Models.RepositoryView createVersion(@Valid @RequestBody VersionBranchRequest request,Authentication auth) {
+        var actor=AuthController.actor(auth);var env=environments.require(actor,request.environmentId(),Permissions.FETCH);
+        environments.require(actor,env.id(),Permissions.SWITCH);
+        git.createVersionBranch(env.repositoryPath(),new GitService.VersionBranchPreview(request.branch(),request.release(),request.releaseHead()),authorizeVersion(actor,env));
+        return environments.open(actor,env.id());
+    }
     public record PullRequest(@NotBlank String environmentId,@NotBlank String branch) {}
     @PostMapping("/repositories/pull") public Models.RepositoryView pull(@Valid @RequestBody PullRequest request,Authentication auth) {
         var actor=AuthController.actor(auth);var env=environments.require(actor,request.environmentId(),Permissions.FETCH);

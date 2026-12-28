@@ -177,6 +177,58 @@ public class GitService {
         } finally { lock.unlock(); }
     }
 
+    public record VersionBranchPreview(String branch, String release, String releaseHead) {}
+
+    public VersionBranchPreview versionBranchPreview(String input, java.util.function.Consumer<VersionBranchPreview> authorize) {
+        Path repo=resolveRepository(input);
+        ReentrantLock lock=lock(repo);
+        if (!lock.tryLock()) throw AppException.conflict("Há uma operação em andamento neste repositório.");
+        try {
+            VersionBranchPreview preview=latestVersionBranch(repo);
+            authorize.accept(preview);
+            return preview;
+        } finally { lock.unlock(); }
+    }
+
+    private VersionBranchPreview latestVersionBranch(Path repo) {
+        // Limit pruning to release refs, including repositories cloned with a single-branch refspec.
+        runner.require(repo,"fetch","--no-tags","--prune","origin","+refs/heads/release/*:refs/remotes/origin/release/*");
+        Branch latest=null;
+        LocalDate latestDate=null;
+        for (Branch candidate:branches(repo)) {
+            String prefix="refs/remotes/origin/release/";
+            if (!candidate.ref().startsWith(prefix)) continue;
+            String date=candidate.ref().substring(prefix.length());
+            if (!date.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) continue;
+            try {
+                LocalDate parsed=LocalDate.parse(date);
+                if (latestDate==null || parsed.isAfter(latestDate)) { latest=candidate;latestDate=parsed; }
+            } catch (java.time.format.DateTimeParseException ignored) { /* Ignore non-date release names. */ }
+        }
+        if (latest==null) throw AppException.bad("Nenhuma release origin/release/AAAA-MM-DD foi encontrada.");
+        String name="chore/rhf-versao-"+LocalDate.now(zone).format(java.time.format.DateTimeFormatter.ofPattern("dd-MM"));
+        return new VersionBranchPreview(name,latest.ref(),latest.head());
+    }
+
+    public RepositoryView createVersionBranch(String input, VersionBranchPreview expected,
+                                               java.util.function.Consumer<VersionBranchPreview> authorize) {
+        Path repo=resolveRepository(input);
+        ReentrantLock lock=lock(repo);
+        if (!lock.tryLock()) throw AppException.conflict("Há uma operação em andamento neste repositório.");
+        try {
+            RepositoryView view=open(repo.toString());
+            if (view.dirtyTracked() || !view.operation().isBlank())
+                throw AppException.conflict("Guarde as alterações e finalize operações Git antes de criar a branch da versão.");
+            VersionBranchPreview current=latestVersionBranch(repo);
+            authorize.accept(current);
+            if (!current.equals(expected)) throw AppException.conflict("A data ou a release mudou. Confira a nova prévia antes de criar a branch.");
+            if (branches(repo).stream().anyMatch(b -> b.ref().equals("refs/heads/"+current.branch())))
+                throw AppException.conflict("A branch "+current.branch()+" já existe. Selecione-a na lista de destino.");
+            runner.require(repo,"switch","--no-track","-c",current.branch(),current.releaseHead());
+            return open(repo.toString());
+        } finally { lock.unlock(); }
+    }
+
     public RepositoryView pull(String input, String branchName) {
         Path repo = resolveRepository(input);
         ReentrantLock lock = lock(repo);

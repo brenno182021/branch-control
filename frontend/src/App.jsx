@@ -25,16 +25,17 @@ function Confirmation({value, onCancel, onConfirm, busy}) {
   return <dialog ref={dialog} onCancel={event => {event.preventDefault(); if (!busy) onCancel();}}>
     {value && <>
       <div className="eyebrow">CONFIRMAR OPERAÇÃO</div>
-      <h2>{value.kind === 'push' ? 'Enviar os commits ao remoto?' : value.kind === 'switch' ? 'Trocar a branch ativa?' : value.combined ? 'Aplicar em um único commit?' : 'Aplicar os commits selecionados?'}</h2>
-      <p>{value.kind === 'push' ? 'Os cherry-picks foram aplicados localmente. Deseja fazer push para a branch abaixo?' : value.kind === 'switch' ? 'O checkout será alterado para a branch abaixo.' :
+      <h2>{value.kind === 'push' ? 'Enviar os commits ao remoto?' : value.kind === 'version' ? 'Criar a branch da versão atual?' : value.kind === 'switch' ? 'Trocar a branch ativa?' : value.combined ? 'Aplicar em um único commit?' : 'Aplicar os commits selecionados?'}</h2>
+      <p>{value.kind === 'push' ? 'Os cherry-picks foram aplicados localmente. Deseja fazer push para a branch abaixo?' : value.kind === 'version' ? 'A branch abaixo será criada e ativada a partir da release mais recente.' : value.kind === 'switch' ? 'O checkout será alterado para a branch abaixo.' :
         value.combined ? `Os ${value.count} commits selecionados serão reunidos em um único commit na branch abaixo.` : `Serão aplicados ${value.count} commits na branch abaixo, na ordem apresentada.`}</p>
       <div className="confirm-branch"><BranchIcon/><strong>{value.kind === 'push' ? value.remote + '/' + value.targetBranch : value.target}</strong></div>
       {value.kind === 'push' && <><p>HEAD: <code title={value.head}>{value.head.slice(0,12)}</code></p><p className="muted">O envio inclui os commits locais até esse HEAD. Se o remoto tiver alterações incompatíveis, o Git recusará o envio.</p></>}
+      {value.kind === 'version' && <p>Release de base: <strong>{value.release.replace('refs/remotes/', '')}</strong></p>}
       {value.repositoryPath && <p className="muted">{value.repositoryPath}</p>}
       {value.error && <p className="inline-warning" role="alert">{value.error}</p>}
       {value.kind === 'apply' && <p className="muted">{value.combined?'A seleção será reunida em um único commit, preservando a mensagem original do primeiro commit selecionado. Todos os arquivos em conflito serão exibidos juntos.':'Os commits serão aplicados individualmente, na ordem selecionada.'}</p>}
       <div className="actions end"><button className="secondary" onClick={onCancel} disabled={busy} autoFocus>{value.kind === 'push' ? 'Agora não' : 'Cancelar'}</button>
-        <button className="primary" onClick={onConfirm} disabled={busy}>{busy ? 'Aguarde…' : value.kind === 'push' ? 'Fazer push' : value.kind === 'switch' ? 'Trocar branch' : 'Aplicar commits'}</button></div>
+        <button className="primary" onClick={onConfirm} disabled={busy}>{busy ? 'Aguarde…' : value.kind === 'push' ? 'Fazer push' : value.kind === 'version' ? 'Criar e ativar branch' : value.kind === 'switch' ? 'Trocar branch' : 'Aplicar commits'}</button></div>
     </>}
   </dialog>;
 }
@@ -191,6 +192,13 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
     });
   }
 
+  async function previewVersionBranch() {
+    await act(async () => {
+      const preview = await request('/repositories/version-preview', {method:'POST',body:{environmentId:environment.id}});
+      setConfirmation({kind:'version',target:preview.branch,...preview});
+    });
+  }
+
   async function prepare() {
     await act(async () => {
       const preview = await request('/plans', {method: 'POST', body: {environmentId: environment.id, sourceBranch: source, targetBranch: target, cutoff}});
@@ -232,6 +240,15 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
 
   async function confirm() {
     if (confirmation.kind === 'apply') { await start(false,confirmation.combined); return; }
+    if (confirmation.kind === 'version') {
+      await act(async () => {
+        const {branch,release,releaseHead} = confirmation;
+        const view = await request('/repositories/version', {method:'POST',body:{environmentId:environment.id,branch,release,releaseHead}});
+        acceptRepository(view,true); invalidate(); setConfirmation(null);
+        setNotice(`Branch ${branch} criada e ativada a partir de ${release.replace('refs/remotes/', '')}.`);
+      });
+      return;
+    }
     if (confirmation.kind === 'push') {
       const offer = confirmation;
       await act(async () => {
@@ -269,6 +286,7 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
             const view = await request('/repositories/fetch', {method: 'POST', body: {environmentId: environment.id}});
             acceptRepository(view, true); invalidate(); setNotice('Referências remotas atualizadas.');
           })}>Atualizar refs (fetch)</button>}
+          {allowed('FETCH') && allowed('SWITCH') && <button className="secondary" type="button" disabled={!repo || locked || repo.dirtyTracked || Boolean(repo.operation)} onClick={previewVersionBranch}>Criar branch da versão atual</button>}
         </form>
         {!environments.some(item=>item.enabled) && <div className="empty-state"><strong>Nenhum ambiente disponível</strong><p>{isAdministrator(user)?'Crie um ambiente para começar.':'Solicite acesso a um ambiente ao administrador.'}</p>{isAdministrator(user)&&<button className="primary" onClick={onCreateEnvironment}>Criar ambiente</button>}</div>}
         {repo && <div className="repository-state">
