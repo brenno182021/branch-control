@@ -225,6 +225,12 @@ public class GitService {
             if (branches(repo).stream().anyMatch(b -> b.ref().equals("refs/heads/"+current.branch())))
                 throw AppException.conflict("A branch "+current.branch()+" já existe. Selecione-a na lista de destino.");
             runner.require(repo,"switch","--no-track","-c",current.branch(),current.releaseHead());
+            try {
+                runner.require(repo,"push","--set-upstream","origin","refs/heads/"+current.branch()+":refs/heads/"+current.branch());
+            } catch (AppException ex) {
+                throw new AppException(ex.status(),"A branch "+current.branch()+" foi criada e está ativa localmente, mas o push não foi concluído. "
+                        +"Confira o remoto e tente novamente com: git push -u origin "+current.branch()+". Detalhes: "+ex.getMessage());
+            }
             return open(repo.toString());
         } finally { lock.unlock(); }
     }

@@ -48,11 +48,13 @@ public class BranchController {
     @PostMapping("/repositories/version-preview") public GitService.VersionBranchPreview versionPreview(@Valid @RequestBody RepositoryRequest request,Authentication auth) {
         var actor=AuthController.actor(auth);var env=environments.require(actor,request.environmentId(),Permissions.FETCH);
         environments.require(actor,env.id(),Permissions.SWITCH);
+        environments.require(actor,env.id(),Permissions.APPLY);
         return git.versionBranchPreview(env.repositoryPath(),authorizeVersion(actor,env));
     }
     @PostMapping("/repositories/version") public Models.RepositoryView createVersion(@Valid @RequestBody VersionBranchRequest request,Authentication auth) {
         var actor=AuthController.actor(auth);var env=environments.require(actor,request.environmentId(),Permissions.FETCH);
         environments.require(actor,env.id(),Permissions.SWITCH);
+        environments.require(actor,env.id(),Permissions.APPLY);
         git.createVersionBranch(env.repositoryPath(),new GitService.VersionBranchPreview(request.branch(),request.release(),request.releaseHead()),authorizeVersion(actor,env));
         return environments.open(actor,env.id());
     }
