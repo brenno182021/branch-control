@@ -31,10 +31,10 @@ final class CombinedCommitBuilder {
             if(result.code()!=0)throw AppException.conflict("Não foi possível juntar a seleção: o commit "+commit.hash()+" não pôde ser reconstruído. Verifique se faltam dependências na seleção ou mantenha a aplicação individual. O checkout original foi preservado. Detalhes: "+result.combined().strip());
         }
         runner.require(sandbox,"reset","--soft",base);
-        StringBuilder message=new StringBuilder("Aplicação conjunta de "+selection.size()+" commits\n\nCommits de origem (na ordem de aplicação):\n");
-        for(int i=0;i<selection.size();i++)message.append(i+1).append(". ").append(selection.get(i).hash()).append(" ").append(selection.get(i).message()).append('\n');
+        // Preserve the original message so repository commit-message rules still apply.
+        String message=runner.require(repository,"log","-1","--format=%B",selection.get(0).hash()).output().strip();
         Path messageFile=sandbox.resolve(".git").resolve("branch-control-message.txt");
-        Files.writeString(messageFile,message.toString(),java.nio.charset.StandardCharsets.UTF_8);
+        Files.writeString(messageFile,message,java.nio.charset.StandardCharsets.UTF_8);
         runner.require(sandbox,"commit","--allow-empty","--no-gpg-sign","-F",messageFile.toString());
         String hash=runner.require(sandbox,"rev-parse","HEAD").output().strip();
         // Import objects and pin the source for audit/retry, without changing the active branch or FETCH_HEAD.
@@ -42,6 +42,6 @@ final class CombinedCommitBuilder {
         runner.require(sandbox,"bundle","create",bundle.toString(),"HEAD","^"+base);
         runner.require(repository,"bundle","unbundle",bundle.toString());
         runner.require(repository,"update-ref","refs/branch-control/combined/"+hash,hash);
-        return new Commit(hash,Instant.now().toString(),message.toString().strip());
+        return new Commit(hash,Instant.now().toString(),message.strip());
     }
 }

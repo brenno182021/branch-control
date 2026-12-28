@@ -177,6 +177,37 @@ public class GitService {
         } finally { lock.unlock(); }
     }
 
+    public RepositoryView pull(String input, String branchName) {
+        Path repo = resolveRepository(input);
+        ReentrantLock lock = lock(repo);
+        if (!lock.tryLock()) throw AppException.conflict("Há uma operação em andamento neste repositório.");
+        try {
+            Branch selected = branch(repo, branchName, false);
+            RepositoryView before = open(repo.toString());
+            if (before.dirtyTracked() || !before.operation().isBlank())
+                throw AppException.conflict("Guarde as alterações e finalize operações Git antes de atualizar a branch.");
+            if (selected.remote()) {
+                String remote = runner.require(repo, "remote").output().lines()
+                        .filter(name -> selected.ref().startsWith("refs/remotes/" + name + "/"))
+                        .max(Comparator.comparingInt(String::length))
+                        .orElseThrow(() -> AppException.bad("A branch selecionada não possui remoto configurado."));
+                runner.require(repo, "fetch", "--no-tags", remote);
+            } else {
+                if (before.currentBranch().isBlank()) throw AppException.conflict("Ative uma branch local antes de fazer pull.");
+                var upstream = runner.run(repo, "rev-parse", "--abbrev-ref", selected.name() + "@{upstream}");
+                if (upstream.code() != 0) throw AppException.bad("A branch selecionada não possui upstream configurado.");
+                boolean switched = !before.currentBranch().equals(selected.name());
+                if (switched) runner.require(repo, "switch", selected.name());
+                try {
+                    runner.require(repo, "pull", "--ff-only", "--no-rebase");
+                } finally {
+                    if (switched) runner.require(repo, "switch", before.currentBranch());
+                }
+            }
+            return open(repo.toString());
+        } finally { lock.unlock(); }
+    }
+
     public RepositoryView fetch(String input) {
         Path repo = resolveRepository(input);
         ReentrantLock lock = lock(repo);

@@ -306,7 +306,7 @@ public class RunService implements AutoCloseable {
         String id=UUID.randomUUID().toString();
         List<Commit> selection=List.of(plan.commits().get(0));
         Execution combined=new Execution(id,plan,selection,false,actor);
-        combined.persist();combined.log("APLICAÇÃO ÚNICA: os commits de origem estão identificados na mensagem do commit conjunto.");
+        combined.persist();combined.log("APLICAÇÃO ÚNICA: a mensagem original do primeiro commit selecionado foi preservada.");
         if(originalRun!=null)combined.log("Execução anterior: "+originalRun+". Commits anteriores aplicados foram preservados.");
         runs.put(id,combined);
         combined.state("RUNNING");

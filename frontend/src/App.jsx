@@ -32,7 +32,7 @@ function Confirmation({value, onCancel, onConfirm, busy}) {
       {value.kind === 'push' && <><p>HEAD: <code title={value.head}>{value.head.slice(0,12)}</code></p><p className="muted">O envio inclui os commits locais até esse HEAD. Se o remoto tiver alterações incompatíveis, o Git recusará o envio.</p></>}
       {value.repositoryPath && <p className="muted">{value.repositoryPath}</p>}
       {value.error && <p className="inline-warning" role="alert">{value.error}</p>}
-      {value.kind === 'apply' && <p className="muted">{value.combined?'A seleção será reunida em um único commit, com os hashes de origem na mensagem. Todos os arquivos em conflito serão exibidos juntos.':'Os commits serão aplicados individualmente, na ordem selecionada.'}</p>}
+      {value.kind === 'apply' && <p className="muted">{value.combined?'A seleção será reunida em um único commit, preservando a mensagem original do primeiro commit selecionado. Todos os arquivos em conflito serão exibidos juntos.':'Os commits serão aplicados individualmente, na ordem selecionada.'}</p>}
       <div className="actions end"><button className="secondary" onClick={onCancel} disabled={busy} autoFocus>{value.kind === 'push' ? 'Agora não' : 'Cancelar'}</button>
         <button className="primary" onClick={onConfirm} disabled={busy}>{busy ? 'Aguarde…' : value.kind === 'push' ? 'Fazer push' : value.kind === 'switch' ? 'Trocar branch' : 'Aplicar commits'}</button></div>
     </>}
@@ -174,6 +174,23 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
     });
   }
 
+  async function pullBranch(branch) {
+    await act(async () => {
+      invalidate();
+      try {
+        const view = await request('/repositories/pull', {method:'POST', body:{environmentId:environment.id, branch}});
+        setRepo(view); setPath(view.path);
+        setNotice('Branch atualizada. Liste os commits novamente.');
+      } catch (err) {
+        try {
+          const view = await request('/repositories/open', {method:'POST', body:{environmentId:environment.id}});
+          setRepo(view); setPath(view.path);
+        } catch { /* Preserve the original pull error. */ }
+        throw err;
+      }
+    });
+  }
+
   async function prepare() {
     await act(async () => {
       const preview = await request('/plans', {method: 'POST', body: {environmentId: environment.id, sourceBranch: source, targetBranch: target, cutoff}});
@@ -269,10 +286,12 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
           <div className="section-heading"><div><span className="section-number">02</span><h2 id="compare-title">Comparar e selecionar</h2></div></div>
           <div className="comparison-fields">
             <label>Branch de origem<select value={source} disabled={!repo || locked} onChange={event => {setSource(event.target.value); invalidate();}}>
-              <option value="">Selecione a origem</option>{repo?.branches.map(branch => <option key={branch.ref} value={branch.ref}>{branch.name}{branch.remote ? ' (remota)' : ''}</option>)}</select></label>
+              <option value="">Selecione a origem</option>{repo?.branches.map(branch => <option key={branch.ref} value={branch.ref}>{branch.name}{branch.remote ? ' (remota)' : ''}</option>)}</select>
+              {allowed('FETCH') && allowed('SWITCH') && <button type="button" className="secondary small" disabled={!source || locked || repo?.dirtyTracked || Boolean(repo?.operation)} onClick={() => pullBranch(source)}>{repo?.branches.find(branch => branch.ref === source)?.remote ? 'Atualizar origem (fetch)' : 'Pull da origem'}</button>}</label>
             <span className="flow-arrow" aria-hidden="true">→</span>
             <label>Branch de destino<select value={target} disabled={!repo || locked} onChange={event => {setTarget(event.target.value); invalidate();}}>
-              <option value="">Selecione o destino</option>{repo?.branches.filter(branch => !branch.remote).map(branch => <option key={branch.ref} value={branch.name}>{branch.name}{branch.name === repo.currentBranch ? ' (atual)' : ''}</option>)}</select></label>
+              <option value="">Selecione o destino</option>{repo?.branches.filter(branch => !branch.remote).map(branch => <option key={branch.ref} value={branch.name}>{branch.name}{branch.name === repo.currentBranch ? ' (atual)' : ''}</option>)}</select>
+              {allowed('FETCH') && allowed('SWITCH') && <button type="button" className="secondary small" disabled={!target || locked || repo?.dirtyTracked || Boolean(repo?.operation)} onClick={() => pullBranch(target)}>Pull do destino</button>}</label>
             <label className="date-field">Até a data<input type="date" value={cutoff} disabled={locked} onChange={event => {setCutoff(event.target.value); invalidate();}}/></label>
           </div>
           <div className="compare-actions"><p className="hint">Inclui o dia inteiro, no horário de Brasília. Commits já presentes ou equivalentes são excluídos.</p>

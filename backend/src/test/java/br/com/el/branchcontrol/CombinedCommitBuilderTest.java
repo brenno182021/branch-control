@@ -34,8 +34,17 @@ class CombinedCommitBuilderTest {
         git("checkout","--theirs","--","a.txt","b.txt");git("add","a.txt","b.txt");
         runner.require(repo,Map.of("GIT_EDITOR","true"),"cherry-pick","--continue","--no-gpg-sign");
         assertEquals("1",git("rev-list","--count",head+"..HEAD"));
-        assertTrue(git("log","-1","--format=%B").contains(first));assertTrue(git("log","-1","--format=%B").contains(second));
+        assertEquals(git("log","-1","--format=%B",first),git("log","-1","--format=%B"));
         assertFalse(Files.exists(repo.resolve("excluded.txt")));
+    }
+    @Test void singleCommitPreservesConventionalMessageAndBody() throws Exception {
+        fixture();
+        String message="feat(rhf): incluir cadastro\n\nDetalhes do cadastro.";
+        String source=commit("a.txt","source\n");
+        git("commit","--amend","-qm",message);source=git("rev-parse","HEAD");
+        var combined=new CombinedCommitBuilder(runner).build(repo,root.resolve("sandbox"),List.of(new Commit(source,"","feat(rhf): incluir cadastro")));
+        assertEquals(message,combined.message());
+        assertEquals(message,git("log","-1","--format=%B",combined.hash()));
     }
     @Test void preparationDoesNotAbortAnExistingRealConflict() throws Exception {
         fixture();String source=commit("a.txt","source\n");git("switch","-q","target");commit("a.txt","target\n");

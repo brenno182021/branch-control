@@ -36,6 +36,13 @@ public class BranchController {
         environments.branch(actor,env,request.targetBranch(),true);
         git.switchBranch(env.repositoryPath(),request.targetBranch());return environments.open(actor,env.id());
     }
+    public record PullRequest(@NotBlank String environmentId,@NotBlank String branch) {}
+    @PostMapping("/repositories/pull") public Models.RepositoryView pull(@Valid @RequestBody PullRequest request,Authentication auth) {
+        var actor=AuthController.actor(auth);var env=environments.require(actor,request.environmentId(),Permissions.FETCH);
+        environments.require(actor,request.environmentId(),Permissions.SWITCH);
+        environments.branch(actor,env,request.branch(),false);
+        git.pull(env.repositoryPath(),request.branch());return environments.open(actor,env.id());
+    }
     @PostMapping("/repositories/fetch") public Models.RepositoryView fetch(@Valid @RequestBody RepositoryRequest request,Authentication auth) {
         var actor=AuthController.actor(auth);var env=environments.require(actor,request.environmentId(),Permissions.FETCH);
         git.fetch(env.repositoryPath());return environments.open(actor,env.id());
