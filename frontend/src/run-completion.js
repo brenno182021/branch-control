@@ -40,8 +40,8 @@ export function sendConfirmedPush(offer, api = request) {
   return api('/runs/' + offer.runId + '/push', {method:'POST', body:{expectedHead:offer.head}});
 }
 
-export function selectionRunPath(planId,{simulation=false,combined=false}={}) {
-  return '/plans/'+encodeURIComponent(planId)+(!simulation&&combined?'/combined-runs':'/runs');
+export function selectionRunPath(planId) {
+  return '/plans/'+encodeURIComponent(planId)+'/runs';
 }
 
 export async function recoverIndividualSelection(run, api = request) {

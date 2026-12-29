@@ -51,6 +51,46 @@ class ConflictIdeRunTest {
         id=snapshot("CONFLICT",false);jobs=new RunService(git,properties,store,environments);
     }
     @AfterEach void close(){if(jobs!=null)jobs.close();}
+    @Test void individualApplicationResumesAndExposesTheNextConflict() throws Exception {
+        command("cherry-pick","--abort");command("switch","origem");
+        Files.writeString(repo.resolve("second.txt"),"base second\n");command("add","second.txt");command("commit","-qm","second base");
+        String secondBase=command("rev-parse","HEAD");
+        Files.writeString(repo.resolve("second.txt"),"source second\n");command("add","second.txt");command("commit","-qm","second selected");
+        String second=command("rev-parse","HEAD");command("switch","destino");
+        command("cherry-pick",secondBase);
+        Files.writeString(repo.resolve("second.txt"),"target second\n");command("add","second.txt");command("commit","-qm","target second");
+        String targetHead=command("rev-parse","HEAD");
+        plan=git.prepare(repo.toString(),"origem","destino",LocalDate.now().plusDays(1)).inEnvironment(plan.environmentId(),plan.environmentRevision());
+        Actor admin=new Actor(owner.userId(),owner.username(),Groups.ADM);
+        RunView current=jobs.start(plan,List.of(conflictHash,second),false,admin);
+        current=awaitStopped(current.id(),admin);
+        assertEquals("CONFLICT",current.state());
+        assertEquals(conflictHash,current.commits().stream().filter(c->c.state().equals("CONFLICT")).findFirst().orElseThrow().hash());
+        var firstFile=jobs.mergeFiles(current.id(),admin).get(0);
+        jobs.resolveMerge(current.id(),admin,new RunService.MergeChoice(firstFile.path(),firstFile.version(),Collections.nCopies(firstFile.hunks().size(),"right")));
+        current=awaitStopped(current.id(),admin);
+        assertEquals("CONFLICT",current.state());assertEquals("APPLIED",current.commits().get(0).state());
+        assertEquals(second,current.commits().stream().filter(c->c.state().equals("CONFLICT")).findFirst().orElseThrow().hash());
+        var secondFile=jobs.mergeFiles(current.id(),admin).get(0);
+        assertEquals("second.txt",secondFile.path());
+        jobs.resolveMerge(current.id(),admin,new RunService.MergeChoice(secondFile.path(),secondFile.version(),Collections.nCopies(secondFile.hunks().size(),"right")));
+        current=awaitStopped(current.id(),admin);
+        assertEquals("COMPLETED",current.state());
+        assertTrue(current.commits().stream().allMatch(c->c.state().equals("APPLIED")));
+        assertEquals("2",command("rev-list","--count",targetHead+"..HEAD"));
+        assertEquals("source\n",Files.readString(repo.resolve("conflict.txt")));
+        assertEquals("source second\n",Files.readString(repo.resolve("second.txt")));
+        assertEquals("",git.operation(repo));
+    }
+    private RunView awaitStopped(String runId,Actor actor) throws Exception {
+        long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while(System.nanoTime()<deadline) {
+            RunView current=jobs.get(runId,actor);
+            if(!List.of("QUEUED","RUNNING").contains(current.state()))return current;
+            Thread.sleep(20);
+        }
+        throw new AssertionError("A execução não terminou no prazo.");
+    }
     @Test void combinedPreparationFailureIsReturnedAsVisibleExecution() throws Exception {
         command("cherry-pick","--abort");command("switch","origem");
         commit("omitted dependency");String last=commit("last selected");

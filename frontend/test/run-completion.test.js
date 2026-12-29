@@ -73,8 +73,9 @@ test('missing remote or refresh failure never discards a returned remaining plan
 
 import {selectionRunPath} from '../src/run-completion.js';
 
-test('joint mode applies as a single commit while simulation keeps its existing selection policy',()=>{
-  assert.equal(selectionRunPath('plan',{combined:true}),'/plans/plan/combined-runs');
+test('all selections use individual cherry-picks, including obsolete combined mode requests',()=>{
+  assert.equal(selectionRunPath('plan'),'/plans/plan/runs');
+  assert.equal(selectionRunPath('plan',{combined:true}),'/plans/plan/runs');
   assert.equal(selectionRunPath('plan',{combined:false}),'/plans/plan/runs');
   assert.equal(selectionRunPath('plan',{combined:true,simulation:true}),'/plans/plan/runs');
 });

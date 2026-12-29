@@ -199,13 +199,13 @@ A conta escolhida precisa ter acesso ao modelo baixado. Se mudar de conta, prepa
 | Contexto sem permissão ou prévia expirada | Selecione um ambiente permitido e atualize a prévia; o chat revalida os acessos |
 | Funciona conectado, mas não após reiniciar | Conta, disparador e ação da tarefa; acesso aos modelos e variáveis da conta |
 
-## Resolver a seleção em uma única aplicação
+## Aplicar commits e resolver conflitos
 
-Na seleção de commits, a opção **Aplicação única** reúne os hashes selecionados em um único commit final. Os conflitos do resultado conjunto aparecem na mesma tela, por arquivo, com escolhas Left/Right e o botão **Salvar todos os arquivos resolvidos**. O cabeçalho identifica o commit conjunto e lista os hashes e descrições de todos os commits de origem. A simulação mantém a validação individual da seleção exigida para usuários comuns.
+O botão **Aplicar commits** executa os commits selecionados individualmente, na ordem da prévia. Se houver conflito, a execução pausa no commit atual e apresenta os arquivos para resolução com Left/Right. Ao salvar o último arquivo, o cherry-pick continua e os próximos commits são processados. O resultado mantém cada commit separado.
 
-Se uma execução individual já estiver parada por conflito, abra-a no histórico e use **Juntar commits pendentes**. A preparação acontece antes de cancelar o cherry-pick atual. Após confirmar, as resoluções do commit em andamento serão descartadas e recalculadas para o conjunto; os commits anteriores já aplicados permanecem separados. Os candidatos não selecionados continuam disponíveis na lista após a conclusão.
+A tela identifica o hash e a posição do commit em resolução. Quando outro commit apresentar conflito, o resolvedor carrega os arquivos e as escolhas desse novo commit. É possível cancelar apenas o cherry-pick atual, preservando os commits anteriores já aplicados.
 
-Caso a seleção não possa ser reconstruída por depender de commits não selecionados, o sistema informa o problema e preserva o conflito atual. Inclua as dependências ou mantenha a aplicação individual.
+Execuções antigas com falha na preparação conjunta podem ser retomadas pelo botão **Recuperar seleção e aplicar individualmente**. A seleção é recuperada da execução, validada contra o estado do repositório e confirmada antes da aplicação. Usuários comuns devem simular a seleção recuperada antes de aplicar.
 
 ## Abrir a IDE para resolver conflitos no servidor Windows
 

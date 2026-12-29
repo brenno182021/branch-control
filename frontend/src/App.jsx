@@ -16,7 +16,7 @@ function BranchIcon() {
   </svg>;
 }
 
-function Confirmation({value, onCancel, onConfirm, onIndividual, busy}) {
+function Confirmation({value, onCancel, onConfirm, busy}) {
   const dialog = useRef(null);
   useEffect(() => {
     if (value && !dialog.current.open) dialog.current.showModal();
@@ -25,19 +25,15 @@ function Confirmation({value, onCancel, onConfirm, onIndividual, busy}) {
   return <dialog ref={dialog} onCancel={event => {event.preventDefault(); if (!busy) onCancel();}}>
     {value && <>
       <div className="eyebrow">CONFIRMAR OPERAÇÃO</div>
-      <h2>{value.kind === 'push' ? 'Enviar os commits ao remoto?' : value.kind === 'version' ? 'Criar a branch da versão atual?' : value.kind === 'switch' ? 'Trocar a branch ativa?' : value.combined ? 'Aplicar em um único commit?' : 'Aplicar os commits selecionados?'}</h2>
+      <h2>{value.kind === 'push' ? 'Enviar os commits ao remoto?' : value.kind === 'version' ? 'Criar a branch da versão atual?' : value.kind === 'switch' ? 'Trocar a branch ativa?' : 'Aplicar os commits selecionados?'}</h2>
       <p>{value.kind === 'push' ? 'Os cherry-picks foram aplicados localmente. Deseja fazer push para a branch abaixo?' : value.kind === 'version' ? 'A branch abaixo será criada a partir da release mais recente, ativada e enviada ao origin.' : value.kind === 'switch' ? 'O checkout será alterado para a branch abaixo.' :
-        value.combined ? `Os ${value.count} commits selecionados serão reunidos em um único commit na branch abaixo.` : `Serão aplicados ${value.count} commits na branch abaixo, na ordem apresentada.`}</p>
+        `Serão aplicados ${value.count} commits na branch abaixo, na ordem apresentada.`}</p>
       <div className="confirm-branch"><BranchIcon/><strong>{value.kind === 'push' ? value.remote + '/' + value.targetBranch : value.target}</strong></div>
       {value.kind === 'push' && <><p>HEAD: <code title={value.head}>{value.head.slice(0,12)}</code></p><p className="muted">O envio inclui os commits locais até esse HEAD. Se o remoto tiver alterações incompatíveis, o Git recusará o envio.</p></>}
       {value.kind === 'version' && <p>Release de base: <strong>{value.release.replace('refs/remotes/', '')}</strong></p>}
       {value.repositoryPath && <p className="muted">{value.repositoryPath}</p>}
       {value.error && <p className="inline-warning" role="alert">{value.error}</p>}
-      {value.kind === 'apply' && value.combined && value.error && <div className="conflict-help">
-        <p>A preparação do commit único falhou antes de iniciar a aplicação. Para resolver os conflitos na tela, você pode aplicar os commits individualmente. Eles serão mantidos como commits separados.</p>
-        <button className="secondary" disabled={busy} onClick={onIndividual}>Mudar para aplicação individual</button>
-      </div>}
-      {value.kind === 'apply' && <p className="muted">{value.combined?'A seleção será reunida em um único commit, preservando a mensagem original do primeiro commit selecionado. Todos os arquivos em conflito serão exibidos juntos.':'Os commits serão aplicados individualmente, na ordem selecionada.'}</p>}
+      {value.kind === 'apply' && <p className="muted">Os commits serão aplicados individualmente. Se houver conflito, resolva os arquivos na tela para continuar com os próximos commits.</p>}
       <div className="actions end"><button className="secondary" onClick={onCancel} disabled={busy} autoFocus>{value.kind === 'push' ? 'Agora não' : 'Cancelar'}</button>
         <button className="primary" onClick={onConfirm} disabled={busy}>{busy ? 'Aguarde…' : value.kind === 'push' ? 'Fazer push' : value.kind === 'version' ? 'Criar e enviar branch' : value.kind === 'switch' ? 'Trocar branch' : 'Aplicar commits'}</button></div>
     </>}
@@ -55,7 +51,6 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
   const [cutoff, setCutoff] = useState(localDate());
   const [plan, setPlan] = useState(null);
   const [selected, setSelected] = useState(new Set());
-  const [combinedMode,setCombinedMode]=useState(true);
   const [search, setSearch] = useState('');
   const [run, setRun] = useState(null);
   const [history, setHistory] = useState([]);
@@ -144,7 +139,7 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
     }
     poll();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [run?.id, run?.state]);
+  }, [run?.id, run?.state, run?.commits?.find(commit => commit.state === 'CONFLICT')?.hash]);
 
   useEffect(() => {
     if (followLog && logPanel.current) logPanel.current.scrollTop = logPanel.current.scrollHeight;
@@ -235,13 +230,13 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
     });
   }
 
-  async function start(simulation,combined=combinedMode) {
+  async function start(simulation) {
     if (!simulation && !simulationReady) { setError('Conclua uma simulação sua para esta prévia e seleção exata, na mesma ordem.'); return; }
     if (!matchesContext || inputChanged) { setError('A prévia não corresponde ao repositório ou às branches atuais. Gere a lista novamente.'); return; }
     await act(async () => {
       let created;
       try {
-        created = await request(selectionRunPath(plan.id,{simulation,combined}), {method: 'POST', body: {selectedHashes: hashes, simulation}});
+        created = await request(selectionRunPath(plan.id), {method: 'POST', body: {selectedHashes: hashes, simulation}});
       } catch (err) {
         if (!simulation) setConfirmation(current => current?.kind === 'apply' ? {...current, error: err.message} : current);
         throw err;
@@ -254,7 +249,7 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
   }
 
   async function confirm() {
-    if (confirmation.kind === 'apply') { await start(false,confirmation.combined); return; }
+    if (confirmation.kind === 'apply') { await start(false); return; }
     if (confirmation.kind === 'version') {
       await act(async () => {
         const {branch,release,releaseHead} = confirmation;
@@ -356,13 +351,12 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
             {visible.length === 0 && <div className="empty-state"><BranchIcon/><strong>{plan ? 'Nenhum commit nesta lista' : 'Escolha as branches para começar'}</strong>
               <p>{plan ? (search ? 'Tente outro filtro.' : 'Não há alterações pendentes até a data escolhida.') : 'A prévia mostrará apenas os commits que ainda faltam no destino.'}</p></div>}
           </div>
-          <label className="merge-mode-toggle"><input type="checkbox" checked={combinedMode} disabled={locked} onChange={event=>setCombinedMode(event.target.checked)}/> Aplicação única: juntar os commits selecionados e resolver os conflitos juntos</label>
-          {combinedMode&&<p className="order-note">Será criado um único commit final, identificando todos os commits de origem na mensagem. A simulação continua validando a seleção individual.</p>}
+          <p className="order-note">Os commits serão aplicados separadamente. Resolva os conflitos de cada commit para continuar a sequência.</p>
           {plan && <p className="order-note">Ordem de aplicação: ancestrais primeiro. Prévia criada em {formatDate(plan.createdAt, true)}.</p>}
           {applyBlocked && <p id="apply-blocked" className="inline-warning" role="status">{applyBlocked}</p>}
           <div className="apply-toolbar"><div><strong>Revise antes de aplicar</strong><p>A simulação confere os commits sem alterar a branch.</p></div>
             <div className="actions"><button className="secondary" disabled={!allowed('SIMULATE') || !matchesContext || inputChanged || !hashes.length || locked} onClick={() => start(true)}>Simular</button>
-              <button className="primary" disabled={!canApply} aria-describedby={applyBlocked ? "apply-blocked" : undefined} onClick={() => setConfirmation({kind: 'apply', target, count: hashes.length, repositoryPath: repo.path,combined:combinedMode})}>{combinedMode?'Aplicar em um único commit':`Aplicar ${hashes.length || ''} commits`}</button></div></div>
+              <button className="primary" disabled={!canApply} aria-describedby={applyBlocked ? "apply-blocked" : undefined} onClick={() => setConfirmation({kind: 'apply', target, count: hashes.length, repositoryPath: repo.path})}>{`Aplicar ${hashes.length || ''} commits`}</button></div></div>
         </section>
       </div>
 
@@ -390,12 +384,12 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
             const recovered = await recoverIndividualSelection(run);
             acceptRepository(recovered.repository,true);
             setPlan(recovered.plan);setSource(recovered.plan.sourceBranch);setTarget(recovered.plan.targetBranch);setCutoff(recovered.plan.cutoff);
-            setSelected(new Set(recovered.hashes));setSearch('');setCombinedMode(false);
+            setSelected(new Set(recovered.hashes));setSearch('');
             if (!isAdministrator(user)) {
               setNotice('Seleção recuperada. Simule novamente antes de aplicar individualmente.');
               return;
             }
-            setConfirmation({kind:'apply',combined:false,count:recovered.hashes.length,target:recovered.plan.targetBranch,repositoryPath:recovered.repository.path});
+            setConfirmation({kind:'apply',count:recovered.hashes.length,target:recovered.plan.targetBranch,repositoryPath:recovered.repository.path});
           })}>Recuperar seleção e aplicar individualmente</button>
           {run.environmentId !== environmentId && <p>Selecione o ambiente desta execução para continuar.</p>}
         </div>}
@@ -414,11 +408,7 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
       </section>
       <footer><span>Branch Control · Ferramenta local</span><span>Datas em America/Sao_Paulo · Logs preservados no disco</span></footer>
     </main>
-    <Confirmation value={confirmation} busy={busy} onCancel={() => setConfirmation(null)} onConfirm={confirm}
-      onIndividual={() => {
-        setCombinedMode(false);setError('');
-        setConfirmation(current => current?.kind === 'apply' ? {...current,combined:false,error:''} : current);
-      }}/>
+    <Confirmation value={confirmation} busy={busy} onCancel={() => setConfirmation(null)} onConfirm={confirm}/>
     <AssistantChat context={{environmentId:environment?.id,planId:plan?.id,runId:run?.id}} environmentName={environment?.name}/>
   </div>;
 }

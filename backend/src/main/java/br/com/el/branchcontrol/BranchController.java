@@ -99,12 +99,13 @@ public class BranchController {
         return runs.mergeFiles(id,AuthController.actor(auth));
     }
     @PostMapping("/runs/{id}/combine") public Models.RunView combineConflict(@PathVariable String id,Authentication auth) {
-        return runs.combineConflict(id,AuthController.actor(auth));
+        throw AppException.bad("Os commits são aplicados individualmente. Resolva o conflito atual e continue pela tela.");
     }
     @PostMapping("/plans/{id}/combined-runs") public ResponseEntity<Models.RunView> combinedRun(@PathVariable String id,@Valid @RequestBody SelectionRequest request,Authentication auth) {
         var actor=AuthController.actor(auth);
         if(request.simulation())throw AppException.bad("Use a simulação da seleção antes da aplicação conjunta.");
-        return ResponseEntity.accepted().body(runs.startCombined(plans.get(id,actor),request.selectedHashes(),actor));
+        // Compatibility with cached clients: always preserve the selected commits individually.
+        return ResponseEntity.accepted().body(runs.start(plans.get(id,actor),request.selectedHashes(),false,actor));
     }
     @PostMapping("/runs/{id}/abort") public Models.RunView abortMerge(@PathVariable String id,Authentication auth) {
         return runs.abortMerge(id,AuthController.actor(auth));
