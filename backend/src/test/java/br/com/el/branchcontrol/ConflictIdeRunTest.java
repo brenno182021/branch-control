@@ -110,6 +110,19 @@ class ConflictIdeRunTest {
         assertEquals("1",command("rev-list","--count",before+"..HEAD"));
         assertEquals("source\n",Files.readString(repo.resolve("conflict.txt")));
         assertTrue(jobs.mergeFiles(current.id(),admin).stream().anyMatch(file->!file.unsupported().isEmpty()));
+        Files.writeString(repo.resolve("unrelated-untracked.txt"),"preserve local file\n");
+        RunView cancelled=jobs.abortMerge(current.id(),admin);
+        assertEquals("INTERRUPTED",cancelled.state());
+        assertEquals(before,command("rev-parse","HEAD"));
+        assertEquals("target\n",Files.readString(repo.resolve("conflict.txt")));
+        assertEquals("target addition\n",Files.readString(repo.resolve("added.txt")));
+        assertEquals("preserve local file\n",Files.readString(repo.resolve("unrelated-untracked.txt")));
+        assertEquals("",git.operation(repo));
+        assertTrue(cancelled.commits().stream().allMatch(commit->commit.state().equals("PENDING") && commit.newHash().isEmpty()));
+        assertEquals(409,assertThrows(AppException.class,()->jobs.pushPreview(cancelled.id(),admin)).status());
+        assertEquals(409,assertThrows(AppException.class,()->jobs.push(cancelled.id(),before,admin)).status());
+        jobs.close();jobs=new RunService(git,properties,store,environments);
+        assertEquals(409,assertThrows(AppException.class,()->jobs.pushPreview(cancelled.id(),admin)).status());
     }
     @Test void individualApplicationResumesAndExposesTheNextConflict() throws Exception {
         command("cherry-pick","--abort");command("switch","origem");
@@ -267,7 +280,7 @@ class ConflictIdeRunTest {
         assertTrue(jobs.mergeFiles(id,owner).isEmpty());
         assertEquals("COMPLETED",jobs.continueMerge(id,owner).state());
     }
-    @Test void abortCancelsOnlyCurrentCommitAndRetainsPendingSelection() throws Exception {
+    @Test void abortRestoresInitialHeadAndRetainsPendingSelection() throws Exception {
         String originalTarget=Files.readString(repo.resolve("conflict.txt"));
         assertTrue(originalTarget.contains("<<<<<<<"));
         var result=jobs.abortMerge(id,owner);

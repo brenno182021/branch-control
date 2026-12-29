@@ -91,3 +91,8 @@ test('failed execution recovery restores only its pending selection without appl
   await assert.rejects(()=>recoverIndividualSelection({...run,simulation:true},api),/aplicação com falha/);
   await assert.rejects(()=>recoverIndividualSelection(run,async url=>url.endsWith('/remaining')?plan:{...repository,head:'changed'}),/repositório mudou/);
 });
+test('cancelled executions never offer push, even when stale progress contains applied commits',()=>{
+  for(const commits of [[{state:'PENDING',newHash:''}],[{state:'APPLIED',newHash:'stale'}]]) {
+    assert.equal(canOfferPush({...applied,state:'INTERRUPTED',commits},{group:'ADM'},true),false);
+  }
+});

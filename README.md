@@ -203,7 +203,9 @@ A conta escolhida precisa ter acesso ao modelo baixado. Se mudar de conta, prepa
 
 O botão **Aplicar commits** executa os commits selecionados individualmente, na ordem da prévia. Se houver conflito, a execução pausa no commit atual e apresenta os arquivos para resolução com Left/Right. Ao salvar o último arquivo, o cherry-pick continua e os próximos commits são processados. O resultado mantém cada commit separado.
 
-A tela identifica o hash e a posição do commit em resolução. Quando outro commit apresentar conflito, o resolvedor carrega os arquivos e as escolhas desse novo commit. É possível cancelar apenas o cherry-pick atual, preservando os commits anteriores já aplicados.
+Na interface, **Left (esquerda) recebe o conteúdo da origem no destino** e **Right (direita) mantém o conteúdo do destino**. Os painéis, as prévias e os botões de trecho, arquivo, commit e sequência seguem essa correspondência, indicada junto às ações. A escolha afeta apenas os trechos em conflito.
+
+A tela identifica o hash e a posição do commit em resolução. Quando outro commit apresentar conflito, o resolvedor carrega os arquivos e as escolhas desse novo commit. **Cancelar e desfazer toda a execução** aborta o cherry-pick atual e desfaz todos os commits aplicados nessa execução, restaurando a branch ao HEAD inicial. Commits que já existiam antes da execução são preservados. A execução fica interrompida, sem commits aplicados e sem opção de push. O cancelamento é recusado se a branch ou o HEAD tiver sido alterado fora da execução.
 
 As ações **Aceitar todos Left na sequência** e **Aceitar todos Right na sequência** permitem confirmar uma única escolha para os conflitos atuais e dos próximos commits selecionados. O servidor resolve apenas os trechos em conflito e continua os cherry-picks individualmente. A escolha termina ao concluir a execução, falhar ou encontrar um conflito especial (binário, exclusão ou renomeação), que exige resolução manual. Após reiniciar o aplicativo, a escolha deve ser confirmada novamente. O log registra o lado escolhido e os arquivos resolvidos.
 

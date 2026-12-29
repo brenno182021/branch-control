@@ -32,8 +32,8 @@ export function conflictGuidance(run) {
       'Ao salvar o último arquivo, o cherry-pick continua automaticamente e os commits selecionados restantes são retomados.',
       'Se houver outro conflito, resolva os novos trechos para continuar. Arquivos resolvidos pela IDE exigem finalização no servidor.'],
     commands:[],
-    abortCommand:'git cherry-pick --abort',
-    abortExplanation:'cancela somente o commit em andamento; os commits anteriores já aplicados permanecem.'
+    abortCommand:'',
+    abortExplanation:'Cancelar pela tela aborta o cherry-pick e desfaz todos os commits desta execução, restaurando a branch ao ponto inicial e impedindo o push desta execução.'
   };
 }
 

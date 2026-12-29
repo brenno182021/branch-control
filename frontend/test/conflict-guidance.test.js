@@ -23,8 +23,9 @@ test('real conflict explains automatic continuation after saving the last file',
   assert.match(help.steps.join(' '),/continua automaticamente/);
   assert.match(help.steps.join(' '),/selecionados restantes/);
   assert.deepEqual(help.commands,[]);
-  assert.equal(help.abortCommand,'git cherry-pick --abort');
-  assert.match(help.abortExplanation,/anteriores/);
+  assert.equal(help.abortCommand,'');
+  assert.match(help.abortExplanation,/desfaz todos os commits/);
+  assert.match(help.abortExplanation,/impedindo o push/);
 });
 
 test('conflict help is hidden for other states and missing runs',()=>{

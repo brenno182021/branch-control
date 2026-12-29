@@ -3,7 +3,7 @@ import {request} from './api.js';
 import {displayState} from './helpers.js';
 import {hasPermission,isAdministrator} from './auth.js';
 import './merge-resolver.css';
-import {mergeSideLabel,mergeSelectionSummary,abortCherryPick,acceptSequence} from './merge-actions.js';
+import {mergeSideLabel,mergeSelectionSummary,abortCherryPick,acceptSequence,toGitMergeSide,mergeSideContent} from './merge-actions.js';
 
 export default function MergeResolver({run,user,environment,disabled,onResolved}) {
   const eligible=(['CONFLICT','FAILED','INTERRUPTED'].includes(run?.state) && run.commits?.some(c=>c.state==='CONFLICT')) && !run.simulation && environment?.id===run.environmentId && environment.enabled &&
@@ -27,7 +27,7 @@ function Resolver({runId,commits,sourceBranch,targetBranch,conflictCommit,disabl
   async function save(file){
     setBusy(true);setError('');setMessage('');
     try{
-      const updated=await request(path,{method:'POST',body:{path:file.path,version:file.version,choices:choices[file.path]}});
+      const updated=await request(path,{method:'POST',body:{path:file.path,version:file.version,choices:choices[file.path].map(toGitMergeSide)}});
       setFiles(previous=>previous.filter(f=>f.path!==file.path));
       setMessage('Arquivo salvo. O cherry-pick continua automaticamente quando todos os conflitos estiverem resolvidos.');
       onResolved?.(updated);
@@ -38,7 +38,7 @@ function Resolver({runId,commits,sourceBranch,targetBranch,conflictCommit,disabl
     let updated;
     try {
       for(const file of files){
-        updated=await request(path,{method:'POST',body:{path:file.path,version:file.version,choices:choices[file.path]}});
+        updated=await request(path,{method:'POST',body:{path:file.path,version:file.version,choices:choices[file.path].map(toGitMergeSide)}});
         setFiles(previous=>previous.filter(f=>f.path!==file.path));
       }
       if(updated)onResolved?.(updated);
@@ -71,8 +71,8 @@ function Resolver({runId,commits,sourceBranch,targetBranch,conflictCommit,disabl
       <strong>Resolver todos os conflitos da sequência</strong>
       <p>A escolha será aplicada aos conflitos atuais e aos próximos commits selecionados. Os commits continuarão separados.</p>
       <div className="merge-actions">
-        <button className="secondary small" disabled={locked} onClick={()=>{setSequenceSide('left');setConfirmAbort(false);}}>Aceitar todos Left na sequência</button>
-        <button className="secondary small" disabled={locked} onClick={()=>{setSequenceSide('right');setConfirmAbort(false);}}>Aceitar todos Right na sequência</button>
+        <button className="secondary small" disabled={locked} onClick={()=>{setSequenceSide('left');setConfirmAbort(false);}}>Aceitar todos Left — receber origem na sequência</button>
+        <button className="secondary small" disabled={locked} onClick={()=>{setSequenceSide('right');setConfirmAbort(false);}}>Aceitar todos Right — manter destino na sequência</button>
       </div>
       {sequenceSide && <div role="group" aria-label="Confirmar resolução da sequência">
         <p>Confirmar {mergeSideLabel(sequenceSide)} em todos os trechos em conflito desta sequência? Escolhas ainda não salvas serão substituídas. As partes sem conflito serão preservadas. Conflitos especiais interromperão a execução para resolução manual.</p>
@@ -80,14 +80,14 @@ function Resolver({runId,commits,sourceBranch,targetBranch,conflictCommit,disabl
           <button className="primary small" disabled={locked} onClick={acceptAllSequence}>Confirmar e processar sequência</button></div>
       </div>}
     </div>
-    <p>Left (esquerda): branch de destino. Right (direita): commit aplicado. As partes sem conflito serão preservadas.</p>
+    <p><strong>Left (esquerda): recebe as alterações da origem no destino.</strong> <strong>Right (direita): mantém o que já está no destino.</strong> A escolha vale apenas para os trechos em conflito; as partes sem conflito serão preservadas.</p>
     <header className="merge-current-commit">
       <span className="merge-current-label">RESOLVENDO AGORA - COMMIT {commits.findIndex(c=>c.hash===conflictCommit?.hash)+1} DE {commits.length}</span>
       <h4>{conflictCommit?.message?.split('\n')[0]}</h4>
       {conflictCommit?.message?.includes('\n')&&<details open><summary>Commits de origem incluídos nesta aplicação</summary><pre className="merge-origin-commits">{conflictCommit.message.split('\n').slice(1).join('\n').trim()}</pre></details>}
       <code className="merge-full-hash">{conflictCommit?.hash}</code>
-      <dl className="merge-branches"><div><dt>Left: manter destino</dt><dd>{targetBranch}</dd></div>
-        <div><dt>Right: receber este commit</dt><dd>{sourceBranch}</dd></div></dl>
+      <dl className="merge-branches"><div><dt>Left: receber origem</dt><dd>{sourceBranch}</dd></div>
+        <div><dt>Right: manter destino</dt><dd>{targetBranch}</dd></div></dl>
     </header>
     <details className="merge-queue"><summary>Sequência selecionada: {commits.length} commits</summary>
       <ol>{commits.map((commit,index)=><li key={commit.hash} aria-current={commit.hash===conflictCommit?.hash?'step':undefined}>
@@ -95,15 +95,15 @@ function Resolver({runId,commits,sourceBranch,targetBranch,conflictCommit,disabl
       </li>)}</ol>
     </details>
     <div className="merge-actions"><button className="secondary small" disabled={locked} onClick={refresh}>Atualizar conflitos</button>
-      <button className="secondary small" disabled={locked||!files?.length} onClick={()=>all('left')}>Aceitar todos Left</button>
-      <button className="secondary small" disabled={locked||!files?.length} onClick={()=>all('right')}>Aceitar todos Right</button>
+      <button className="secondary small" disabled={locked||!files?.length} onClick={()=>all('left')}>Aceitar todos Left — receber origem</button>
+      <button className="secondary small" disabled={locked||!files?.length} onClick={()=>all('right')}>Aceitar todos Right — manter destino</button>
       <button className="primary small" disabled={locked||!files?.length||files.some(file=>file.unsupported||!file.hunks.every((_,i)=>choices[file.path]?.[i]))} onClick={saveAll}>Salvar todos os arquivos resolvidos</button>
-      <button className="merge-abort small" disabled={locked||confirmAbort} onClick={()=>setConfirmAbort(true)}>Cancelar cherry-pick</button></div>
+      <button className="merge-abort small" disabled={locked||confirmAbort} onClick={()=>setConfirmAbort(true)}>Cancelar e desfazer toda a execução</button></div>
     {confirmAbort&&<div className="merge-abort-confirm" role="group" aria-label="Confirmar cancelamento do cherry-pick">
-      <strong>Cancelar o cherry-pick atual?</strong>
-      <p>As alterações e resoluções do commit atual serão descartadas. Os commits anteriores já aplicados serão mantidos, e a sequência será interrompida.</p>
+      <strong>Cancelar e desfazer todos os commits desta execução?</strong>
+      <p>O cherry-pick atual será abortado e todos os commits anteriores aplicados nesta execução serão desfeitos. A branch voltará ao ponto inicial da execução. As resoluções serão descartadas e esta execução não permitirá push.</p>
       <div className="merge-actions"><button className="secondary small" disabled={locked} onClick={()=>setConfirmAbort(false)}>Voltar à resolução</button>
-        <button className="merge-abort small" disabled={locked} onClick={abort}>Sim, cancelar cherry-pick</button></div>
+        <button className="merge-abort small" disabled={locked} onClick={abort}>Sim, cancelar e desfazer tudo</button></div>
     </div>}
     {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
     {files===null&&!error&&<p>Carregando conflitos…</p>}
@@ -111,8 +111,8 @@ function Resolver({runId,commits,sourceBranch,targetBranch,conflictCommit,disabl
       <button className="primary small" disabled={locked} onClick={continueMerge}>Continuar cherry-pick</button></div>}
     {files?.map(file=><article className="merge-file" key={file.path}>
       <h4>{file.path}</h4>{!file.unsupported&&<FileSelection file={file} choices={choices[file.path]}/>}{file.unsupported?<p>{file.unsupported}</p>:<>
-        <div className="merge-actions"><button className="secondary small" disabled={locked} onClick={()=>all('left',file)}>Todos Left neste arquivo</button>
-          <button className="secondary small" disabled={locked} onClick={()=>all('right',file)}>Todos Right neste arquivo</button></div>
+        <div className="merge-actions"><button className="secondary small" disabled={locked} onClick={()=>all('left',file)}>Todos Left neste arquivo — receber origem</button>
+          <button className="secondary small" disabled={locked} onClick={()=>all('right',file)}>Todos Right neste arquivo — manter destino</button></div>
         {file.hunks.map((h,index)=><div className="merge-hunk" key={index}>
           <div className="merge-hunk-heading"><strong>Conflito {index+1}</strong>
             <span role="status" className={choices[file.path]?.[index]?'merge-choice-badge':'merge-choice-pending'}>
@@ -121,10 +121,10 @@ function Resolver({runId,commits,sourceBranch,targetBranch,conflictCommit,disabl
             {['left','right'].map(side=><div key={side} className={'merge-side'+(choices[file.path]?.[index]===side?' selected':choices[file.path]?.[index]?' not-selected':'')}>
               <button className="secondary small" aria-pressed={choices[file.path]?.[index]===side} disabled={locked} onClick={()=>choose(file,index,side)}>{choices[file.path]?.[index]===side?'ACEITO: ':'Aceitar '}{mergeSideLabel(side)}</button>
               {choices[file.path]?.[index]&&<span className="merge-side-status">{choices[file.path][index]===side?'Este conteúdo será mantido':'Este lado não será usado neste trecho'}</span>}
-              <pre>{h[side]||'(trecho vazio)'}</pre>
+              <pre>{mergeSideContent(h,side)||'(trecho vazio)'}</pre>
             </div>)}
           </div>
-          {choices[file.path]?.[index]&&<details open><summary>Resultado aceito — {mergeSideLabel(choices[file.path][index])}</summary><pre>{h[choices[file.path][index]]||'(trecho vazio)'}</pre></details>}
+          {choices[file.path]?.[index]&&<details open><summary>Resultado aceito - {mergeSideLabel(choices[file.path][index])}</summary><pre>{mergeSideContent(h,choices[file.path][index])||'(trecho vazio)'}</pre></details>}
         </div>)}
         <button className="primary small" disabled={locked||!file.hunks.every((_,i)=>choices[file.path]?.[i])} onClick={()=>save(file)}>Salvar arquivo resolvido</button>
       </>}

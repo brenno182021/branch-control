@@ -129,7 +129,7 @@ public class RunService implements AutoCloseable {
                     run.progress(commit, conflict ? "CONFLICT" : "FAILED", "");
                     run.finish(conflict ? "CONFLICT" : "FAILED", run.simulation
                             ? "Simulação interrompida. A cópia temporária é descartada ao finalizar; o repositório original está preservado. Revise a seleção, a ordem ou as dependências dos commits e simule novamente."
-                            : "Execução interrompida por conflito. Resolva os trechos Left/Right na tela e salve cada arquivo. Após salvar o último arquivo, o cherry-pick continua automaticamente. git cherry-pick --abort cancela somente o commit em andamento; os anteriores permanecem.");
+                            : "Execução interrompida por conflito. Resolva os trechos Left/Right na tela e salve cada arquivo. Após salvar o último arquivo, o cherry-pick continua automaticamente. Cancelar pela tela desfaz todos os commits desta execução e restaura o ponto inicial.");
                     if (!run.simulation && conflict && !run.automaticSide.isEmpty()) resolveAutomaticConflicts(run,working,run.actor);
                     return;
                 }
@@ -281,7 +281,7 @@ public class RunService implements AutoCloseable {
                 String text=mergeContent(file);
                 if(!mergeVersion(text).equals(choice.version()))throw AppException.conflict("O arquivo mudou. Atualize os conflitos antes de salvar.");
                 String resolved=MergeText.resolve(text,choice.choices());
-                run.log("RESOLUÇÃO DE MERGE: "+choice.path()+" / "+choice.choices()+" por "+actor.username());
+                run.log("RESOLUÇÃO DE MERGE: "+choice.path()+" / "+choice.choices().stream().map(side->side.equals("right")?"origem (Left na tela)":"destino (Right na tela)").toList()+" por "+actor.username());
                 Files.writeString(file,resolved,StandardCharsets.UTF_8);
                 git.runner().require(repo,"--literal-pathspecs","add","--",choice.path());
             }catch(IOException ex){throw new AppException(422,"Não foi possível salvar o arquivo. Confira git status.");}
@@ -361,16 +361,23 @@ public class RunService implements AutoCloseable {
 
     public RunView abortMerge(String id, Actor actor) {
         return withMergeConflict(id,actor,false,(run,context)->{
-            run.log("CANCELAMENTO SOLICITADO: git cherry-pick --abort por "+actor.username());
+            run.automaticSide="";
+            run.log("CANCELAMENTO SOLICITADO: abortar o cherry-pick e restaurar o início da execução "+run.plan.targetHead()+" por "+actor.username());
             var result=git.runner().run(context.repository(),"cherry-pick","--abort");
             result.combined().lines().filter(line->!line.isBlank()).forEach(run::log);
             if(result.code()!=0 || !git.operation(context.repository()).isEmpty())
                 throw new AppException(422,"Não foi possível cancelar o cherry-pick. Confira o log e o estado do Git.");
             validateContinuation(run,actor,Permissions.APPLY,false);
-            var conflict=run.view(false).commits().stream().filter(c->c.state().equals("CONFLICT")).findFirst().orElseThrow();
-            var commit=run.plan.commits().stream().filter(c->c.hash().equals(conflict.hash())).findFirst().orElseThrow();
-            run.progress(commit,"PENDING","");
-            run.finish("INTERRUPTED","Cherry-pick atual cancelado por "+actor.username()+". As resoluções deste commit foram descartadas; os commits anteriores aplicados foram preservados. Os commits pendentes não foram executados.");
+            try {
+                // Continuation validation above rejects another branch or commits made outside this run.
+                git.runner().require(context.repository(),"reset","--hard",run.plan.targetHead());
+            } catch(RuntimeException ex) {
+                run.finish("FAILED","O cherry-pick foi abortado, mas não foi possível restaurar o início da execução. Confira o estado do repositório. Nenhum push está autorizado por esta execução.");
+                throw ex;
+            }
+            Set<String> selected=run.view(false).commits().stream().map(CommitProgress::hash).collect(java.util.stream.Collectors.toSet());
+            for(Commit commit:run.plan.commits())if(selected.contains(commit.hash()))run.progress(commit,"PENDING","");
+            run.finish("INTERRUPTED","Execução cancelada por "+actor.username()+". Todos os commits aplicados nesta execução foram desfeitos e a branch foi restaurada para "+run.plan.targetHead()+". As resoluções foram descartadas. Esta execução não permite push.");
             return run.view(true);
         });
     }
@@ -389,7 +396,7 @@ public class RunService implements AutoCloseable {
         return withMergeConflict(id,actor,false,(run,context)->{
             run.automaticSide=side;
             run.automaticResolving=true;
-            run.log("RESOLUÇÃO DA SEQUÊNCIA: "+side+" por "+actor.username()+". Somente trechos em conflito; commits separados. A escolha termina ao concluir ou interromper a execução.");
+            run.log("RESOLUÇÃO DA SEQUÊNCIA: "+(side.equals("right")?"receber origem (Left na tela)":"manter destino (Right na tela)")+" por "+actor.username()+". Somente trechos em conflito; commits separados. A escolha termina ao concluir ou interromper a execução.");
             run.state("RUNNING");
             executor.submit(()->{
                 ReentrantLock lock=git.lock(context.repository());lock.lock();
