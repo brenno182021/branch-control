@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { selectedInPlanOrder, toggleVisible, isActiveRun, localDate, displayState, planMatchesContext } from '../src/helpers.js';
+import { selectedInPlanOrder, toggleVisible, isActiveRun, localDate, displayState, planMatchesContext, previewProgress } from '../src/helpers.js';
 import { request } from '../src/api.js';
 
 test('selection follows plan order instead of click order', () => {
@@ -58,4 +58,13 @@ test('API failures preserve the server message and all calls identify the local 
   assert.equal(received.options.headers['Content-Type'], 'application/json');
   assert.equal(received.url, '/api/plans');
   assert.equal(JSON.parse(received.options.body).cutoff, '2026-10-29');
+});
+test('a fresh preview never inherits applied badges from a previous execution or another destination',()=>{
+  const plan={id:'plan',environmentId:'env',repositoryPath:'repo',sourceBranch:'source',targetBranch:'target'};
+  const commit={hash:'source-hash',state:'APPLIED',newHash:'result-hash'};
+  const run={planId:'plan',environmentId:'env',repositoryPath:'repo',sourceBranch:'source',targetBranch:'target',commits:[commit]};
+  assert.equal(previewProgress(plan,run).get('source-hash'),commit);
+  for(const change of [{id:'fresh'},{targetBranch:'another'},{environmentId:'another'},{repositoryPath:'another'},{sourceBranch:'another'}])
+    assert.equal(previewProgress({...plan,...change},run).size,0);
+  assert.equal(previewProgress(null,run).size,0);
 });

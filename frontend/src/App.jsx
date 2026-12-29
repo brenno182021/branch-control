@@ -1,7 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {hasExactSimulation, hasPermission, isAdministrator} from './auth.js';
 import {request, downloadText} from './api.js';
-import {displayState, formatDate, isActiveRun, localDate, selectedInPlanOrder, toggleVisible, planMatchesContext, conflictGuidance, combinedPreparationFailure} from './helpers.js';
+import {displayState, formatDate, isActiveRun, localDate, selectedInPlanOrder, toggleVisible, planMatchesContext, conflictGuidance, combinedPreparationFailure, previewProgress} from './helpers.js';
 import {completeRun, keepPendingSelection, canOfferPush, sendConfirmedPush, selectionRunPath, recoverIndividualSelection} from './run-completion.js';
 import AssistantChat from './AssistantChat.jsx';
 import ConflictIde from './ConflictIde.jsx';
@@ -151,7 +151,7 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
   }, [plan, search]);
   const hashes = selectedInPlanOrder(plan?.commits || [], selected);
   const allVisible = visible.length > 0 && visible.every(commit => selected.has(commit.hash));
-  const progress = new Map((run?.commits || []).map(commit => [commit.hash, commit]));
+  const progress = previewProgress(plan,run);
   const conflictHelp = conflictGuidance(run);
   const preparationFailure = combinedPreparationFailure(run);
   const failedApplication = run && !run.simulation && run.state === 'FAILED' && !run.commits.some(commit => commit.state === 'CONFLICT');

@@ -51,6 +51,20 @@ class ConflictIdeRunTest {
         id=snapshot("CONFLICT",false);jobs=new RunService(git,properties,store,environments);
     }
     @AfterEach void close(){if(jobs!=null)jobs.close();}
+    @Test void newPreviewExcludesResolvedApplicationsOnlyWhenTheirResultIsInTargetHistory() throws Exception {
+        String originalTarget=head;
+        var file=jobs.mergeFiles(id,owner).get(0);
+        RunView done=jobs.resolveMerge(id,owner,new RunService.MergeChoice(file.path(),file.version(),Collections.nCopies(file.hunks().size(),"right")));
+        assertEquals("COMPLETED",done.state());
+        Plan raw=git.prepare(repo.toString(),"origem","destino",LocalDate.now().plusDays(1)).inEnvironment(plan.environmentId(),plan.environmentRevision());
+        assertTrue(raw.commits().stream().anyMatch(commit->commit.hash().equals(conflictHash)));
+        assertTrue(jobs.excludeVerifiedApplications(raw,owner).commits().isEmpty());
+        jobs.close();jobs=new RunService(git,properties,store,environments);
+        assertTrue(jobs.excludeVerifiedApplications(raw,owner).commits().isEmpty());
+        command("reset","--hard",originalTarget);
+        Plan reset=git.prepare(repo.toString(),"origem","destino",LocalDate.now().plusDays(1)).inEnvironment(plan.environmentId(),plan.environmentRevision());
+        assertTrue(jobs.excludeVerifiedApplications(reset,owner).commits().stream().anyMatch(commit->commit.hash().equals(conflictHash)));
+    }
     @Test void automaticRightResolvesTheSequenceAsSeparateCommits() throws Exception { automaticSequence("right"); }
     @Test void automaticLeftPreservesNonConflictingChangesAndSeparateCommits() throws Exception { automaticSequence("left"); }
     @Test void automaticSequenceContinuesAcrossFilesAddedOnBothBranches() throws Exception {

@@ -201,6 +201,8 @@ A conta escolhida precisa ter acesso ao modelo baixado. Se mudar de conta, prepa
 
 ## Aplicar commits e resolver conflitos
 
+A listagem compara patches e também verifica os hashes resultantes das aplicações registradas no histórico já existente. Um commit resolvido com conflitos deixa de aparecer quando o Git confirma que o novo hash pertence ao histórico do destino selecionado. Se o destino for outro, sofrer reset ou não contiver o hash resultante, o commit continua pendente. A verificação não cria Git notes, novas refs nem armazenamento adicional. Rótulos de progresso pertencem somente à prévia que originou a execução.
+
 O botão **Aplicar commits** executa os commits selecionados individualmente, na ordem da prévia. Se houver conflito, a execução pausa no commit atual e apresenta os arquivos para resolução com Left/Right. Ao salvar o último arquivo, o cherry-pick continua e os próximos commits são processados. O resultado mantém cada commit separado.
 
 Na interface, **Left (esquerda) recebe o conteúdo da origem no destino** e **Right (direita) mantém o conteúdo do destino**. Os painéis, as prévias e os botões de trecho, arquivo, commit e sequência seguem essa correspondência, indicada junto às ações. A escolha afeta apenas os trechos em conflito.

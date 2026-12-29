@@ -72,14 +72,15 @@ public class BranchController {
     @PostMapping("/plans") public Models.Plan plan(@Valid @RequestBody PlanRequest request,Authentication auth) {
         var actor=AuthController.actor(auth);var env=environments.require(actor,request.environmentId(),Permissions.PREPARE);
         environments.branch(actor,env,request.sourceBranch(),false);environments.branch(actor,env,request.targetBranch(),true);
-        return plans.save(git.prepare(env.repositoryPath(),request.sourceBranch(),request.targetBranch(),request.cutoff()).inEnvironment(env.id(),env.revision()),actor);
+        var plan=git.prepare(env.repositoryPath(),request.sourceBranch(),request.targetBranch(),request.cutoff()).inEnvironment(env.id(),env.revision());
+        return plans.save(runs.excludeVerifiedApplications(plan,actor),actor);
     }
     @PostMapping("/plans/import") public Models.Plan importPlan(@Valid @RequestBody ImportRequest request,Authentication auth) {
         var actor=AuthController.actor(auth);var env=environments.require(actor,request.environmentId(),Permissions.PREPARE);
         environments.branch(actor,env,request.targetBranch(),true);
         var plan=git.importText(env.repositoryPath(),request.targetBranch(),request.content());
         environments.branch(actor,env,plan.sourceBranch(),false);
-        return plans.save(plan.inEnvironment(env.id(),env.revision()),actor);
+        return plans.save(runs.excludeVerifiedApplications(plan.inEnvironment(env.id(),env.revision()),actor),actor);
     }
     @PostMapping(value="/plans/{id}/export",produces="text/plain;charset=UTF-8")
     public ResponseEntity<String> export(@PathVariable String id,@Valid @RequestBody SelectionRequest request,Authentication auth) {

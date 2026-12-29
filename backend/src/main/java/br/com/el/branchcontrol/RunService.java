@@ -184,6 +184,25 @@ public class RunService implements AutoCloseable {
         require(id, actor);
         return store.log(id);
     }
+    public Plan excludeVerifiedApplications(Plan plan,Actor actor) {
+        if(environments!=null)environments.validatePlan(actor,plan,Permissions.PREPARE);
+        if(plan.commits().isEmpty())return plan;
+        Path repo=git.resolveRepository(plan.repositoryPath());
+        Set<String> candidates=plan.commits().stream().map(Commit::hash).collect(java.util.stream.Collectors.toSet());
+        Map<String,Set<String>> applications=new HashMap<>();
+        for(Execution run:runs.values()) {
+            if(run.simulation)continue;
+            try { if(!Path.of(run.plan.repositoryPath()).toRealPath().equals(repo))continue; }
+            catch(IOException ex) { continue; }
+            for(CommitProgress progress:run.view(false).commits()) {
+                if(progress.state().equals("APPLIED") && candidates.contains(progress.hash()) && progress.newHash()!=null && !progress.newHash().isBlank())
+                    applications.computeIfAbsent(progress.newHash(),hash->new HashSet<>()).add(progress.hash());
+            }
+        }
+        List<Commit> pending=new GitAppliedHistory(git.runner()).pending(repo,plan.targetHead(),plan.commits(),applications);
+        return new Plan(plan.id(),plan.repositoryPath(),plan.sourceBranch(),plan.targetBranch(),plan.sourceHead(),plan.targetHead(),
+                plan.cutoff(),plan.zoneId(),plan.createdAt(),pending,plan.environmentId(),plan.environmentRevision());
+    }
     public record PushPreview(String runId, String remote, String targetBranch, String head) {}
     public record ConflictContext(Path repository, Path file) {}
 

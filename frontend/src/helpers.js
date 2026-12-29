@@ -2,6 +2,12 @@ export function selectedInPlanOrder(commits, selected) {
   return commits.filter(commit => selected.has(commit.hash)).map(commit => commit.hash);
 }
 
+export function previewProgress(plan,run) {
+  if(!plan || !run || plan.id!==run.planId || plan.environmentId!==run.environmentId || plan.repositoryPath!==run.repositoryPath
+      || plan.sourceBranch!==run.sourceBranch || plan.targetBranch!==run.targetBranch)return new Map();
+  return new Map((run.commits||[]).map(commit=>[commit.hash,commit]));
+}
+
 export function toggleVisible(selected, visible, checked) {
   const next = new Set(selected);
   for (const commit of visible) checked ? next.add(commit.hash) : next.delete(commit.hash);
