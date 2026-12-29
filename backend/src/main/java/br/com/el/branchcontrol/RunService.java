@@ -125,10 +125,12 @@ public class RunService implements AutoCloseable {
                         .forEach(run::log);
                 if (result.code() != 0) {
                     boolean conflict = !git.operation(working).isEmpty();
+                    if (!run.simulation && conflict && !run.automaticSide.isEmpty()) run.automaticResolving=true;
                     run.progress(commit, conflict ? "CONFLICT" : "FAILED", "");
                     run.finish(conflict ? "CONFLICT" : "FAILED", run.simulation
                             ? "Simulação interrompida. A cópia temporária é descartada ao finalizar; o repositório original está preservado. Revise a seleção, a ordem ou as dependências dos commits e simule novamente."
                             : "Execução interrompida por conflito. Resolva os trechos Left/Right na tela e salve cada arquivo. Após salvar o último arquivo, o cherry-pick continua automaticamente. git cherry-pick --abort cancela somente o commit em andamento; os anteriores permanecem.");
+                    if (!run.simulation && conflict && !run.automaticSide.isEmpty()) resolveAutomaticConflicts(run,working,run.actor);
                     return;
                 }
                 expectedHead = git.runner().require(working, "rev-parse", "HEAD").output().strip();
@@ -169,9 +171,9 @@ public class RunService implements AutoCloseable {
         if (run == null || !(environments==null?visible(actor,run.actor):environments.canRead(actor,run.view(false)))) throw new AppException(404, "Execução não encontrada.");
         return run;
     }
-    public RunView get(String id, Actor actor) { return require(id, actor).view(true); }
+    public RunView get(String id, Actor actor) { return require(id, actor).publicView(true); }
     public List<RunView> list(Actor actor) {
-        return runs.values().stream().filter(run -> environments==null?visible(actor,run.actor):environments.canRead(actor,run.view(false))).map(run -> run.view(false))
+        return runs.values().stream().filter(run -> environments==null?visible(actor,run.actor):environments.canRead(actor,run.view(false))).map(run -> run.publicView(false))
                 .sorted(Comparator.comparing(RunView::startedAt).reversed()).toList();
     }
     public List<RunView> reports(Actor actor) {
@@ -382,6 +384,48 @@ public class RunService implements AutoCloseable {
         });
     }
 
+    public RunView acceptSequence(String id, Actor actor, String side) {
+        if (!List.of("left","right").contains(side)) throw AppException.bad("Selecione Left ou Right.");
+        return withMergeConflict(id,actor,false,(run,context)->{
+            run.automaticSide=side;
+            run.automaticResolving=true;
+            run.log("RESOLUÇÃO DA SEQUÊNCIA: "+side+" por "+actor.username()+". Somente trechos em conflito; commits separados. A escolha termina ao concluir ou interromper a execução.");
+            run.state("RUNNING");
+            executor.submit(()->{
+                ReentrantLock lock=git.lock(context.repository());lock.lock();
+                try { resolveAutomaticConflicts(run,context.repository(),actor); }
+                finally { lock.unlock(); }
+            });
+            return run.view(true);
+        });
+    }
+
+    private void resolveAutomaticConflicts(Execution run, Path repo, Actor actor) {
+        String side=run.automaticSide;
+        run.automaticResolving=true;
+        try {
+            run.state("CONFLICT");
+            List<MergeFile> files=mergeFiles(run.id,actor);
+            if(files.stream().anyMatch(file->!file.unsupported().isEmpty()))
+                throw AppException.conflict("Há conflito binário, exclusão, renomeação ou arquivo especial. Resolva manualmente; a escolha automática foi interrompida.");
+            // Load and validate the complete current conflict before writing any resolution.
+            for(MergeFile file:files) {
+                RunView updated=resolveMerge(run.id,actor,new MergeChoice(file.path(),file.version(),Collections.nCopies(file.hunks().size(),side)));
+                if(file==files.get(files.size()-1) && !List.of("RUNNING","COMPLETED").contains(updated.state()))
+                    throw AppException.conflict("A continuação falhou. Confira o log antes de retomar.");
+            }
+            if(files.isEmpty() && !List.of("RUNNING","COMPLETED").contains(continueMerge(run.id,actor).state()))
+                throw AppException.conflict("A continuação falhou. Confira o log antes de retomar.");
+        } catch(RuntimeException ex) {
+            run.automaticSide="";
+            String state="FAILED";
+            try { if(git.operation(repo).equals("CHERRY_PICK_HEAD"))state="CONFLICT"; } catch(RuntimeException ignored) { }
+            run.finish(state,"Resolução automática interrompida: "+ex.getMessage());
+        } finally {
+            run.automaticResolving=false;
+        }
+    }
+
     private void continueResolvedMerge(Execution run, Path repo, Actor actor) {
         validateContinuation(run,actor,Permissions.APPLY,false);
         var conflict=run.view(false).commits().stream().filter(c->c.state().equals("CONFLICT")).findFirst().orElseThrow();
@@ -524,6 +568,8 @@ public class RunService implements AutoCloseable {
         final String startedAt;
         final String environmentName;
         private String state, finishedAt;
+        private volatile String automaticSide="";
+        private volatile boolean automaticResolving;
         private final List<CommitProgress> commits = new ArrayList<>();
         private final List<String> lines = new ArrayList<>();
         Execution(String id, Plan plan, List<Commit> selection, boolean simulation, Actor actor) {
@@ -556,6 +602,7 @@ public class RunService implements AutoCloseable {
             lines.add(line); if (lines.size() > 2000) lines.remove(0);
         }
         synchronized void finish(String value, String message) {
+            if(!value.equals("CONFLICT")) automaticSide="";
             state = value; finishedAt = Instant.now().toString();
             try { log(message); persist(); }
             catch (RuntimeException ex) { lines.add("Falha ao gravar: " + ex.getMessage()); state = "FAILED"; }
@@ -564,6 +611,12 @@ public class RunService implements AutoCloseable {
         synchronized RunView view(boolean includeLines) {
             return new RunView(id, state, simulation, plan.repositoryPath(), plan.sourceBranch(), plan.targetBranch(),
                     startedAt, finishedAt, logPath.toString(), List.copyOf(commits), includeLines ? List.copyOf(lines) : List.of(), actor, plan.id(),plan.environmentId(),environmentName);
+        }
+        synchronized RunView publicView(boolean includeLines) {
+            RunView value=view(includeLines);
+            if(!automaticResolving)return value;
+            return new RunView(value.id(),"RUNNING",value.simulation(),value.repositoryPath(),value.sourceBranch(),value.targetBranch(),
+                    value.startedAt(),"",value.logPath(),value.commits(),value.lines(),value.actor(),value.planId(),value.environmentId(),value.environmentName());
         }
     }
 }

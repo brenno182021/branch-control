@@ -26,3 +26,13 @@ test('combining an active run requests a new joint execution without changing th
   assert.equal(await combinePendingCommits('original',async(...args)=>{calls.push(args);return result;}),result);
   assert.deepEqual(calls,[['/runs/original/combine',{method:'POST'}]]);
 });
+test('sequence resolution sends the chosen side once and never combines commits',async()=>{
+  const {acceptSequence}=await import('../src/merge-actions.js');
+  for(const side of ['left','right']) {
+    const calls=[];const result={id:'run',state:'RUNNING'};
+    assert.equal(await acceptSequence('run',side,async(...args)=>{calls.push(args);return result;}),result);
+    assert.deepEqual(calls,[['/runs/run/accept-sequence',{method:'POST',body:{side}}]]);
+  }
+  assert.throws(()=>acceptSequence('run','both',()=>assert.fail('invalid choice sent')),/Left ou Right/);
+  await assert.rejects(()=>acceptSequence('run','right',async()=>{throw new Error('Estado mudou');}),/Estado mudou/);
+});

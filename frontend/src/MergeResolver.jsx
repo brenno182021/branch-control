@@ -3,7 +3,7 @@ import {request} from './api.js';
 import {displayState} from './helpers.js';
 import {hasPermission,isAdministrator} from './auth.js';
 import './merge-resolver.css';
-import {mergeSideLabel,mergeSelectionSummary,abortCherryPick} from './merge-actions.js';
+import {mergeSideLabel,mergeSelectionSummary,abortCherryPick,acceptSequence} from './merge-actions.js';
 
 export default function MergeResolver({run,user,environment,disabled,onResolved}) {
   const eligible=(['CONFLICT','FAILED','INTERRUPTED'].includes(run?.state) && run.commits?.some(c=>c.state==='CONFLICT')) && !run.simulation && environment?.id===run.environmentId && environment.enabled &&
@@ -14,6 +14,7 @@ export default function MergeResolver({run,user,environment,disabled,onResolved}
 function Resolver({runId,commits,sourceBranch,targetBranch,conflictCommit,disabled,onResolved}) {
   const [files,setFiles]=useState(null),[choices,setChoices]=useState({}),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [confirmAbort,setConfirmAbort]=useState(false);
+  const [sequenceSide,setSequenceSide]=useState('');
   const path='/runs/'+encodeURIComponent(runId)+'/conflicts';
   useEffect(()=>{
     const controller=new AbortController();
@@ -58,9 +59,27 @@ function Resolver({runId,commits,sourceBranch,targetBranch,conflictCommit,disabl
     try { const updated=await abortCherryPick(runId);setConfirmAbort(false);onResolved?.(updated); }
     catch(e){setError(e.message);}finally{setBusy(false);}
   }
+  async function acceptAllSequence(){
+    setBusy(true);setError('');
+    try { onResolved?.(await acceptSequence(runId,sequenceSide)); }
+    catch(e){setError(e.message);}finally{setBusy(false);}
+  }
   const locked=disabled||busy;
   return <section className="merge-resolver" aria-label="Resolver merge">
     <h3>Resolver merge</h3>
+    <div className="merge-sequence-actions">
+      <strong>Resolver todos os conflitos da sequência</strong>
+      <p>A escolha será aplicada aos conflitos atuais e aos próximos commits selecionados. Os commits continuarão separados.</p>
+      <div className="merge-actions">
+        <button className="secondary small" disabled={locked} onClick={()=>{setSequenceSide('left');setConfirmAbort(false);}}>Aceitar todos Left na sequência</button>
+        <button className="secondary small" disabled={locked} onClick={()=>{setSequenceSide('right');setConfirmAbort(false);}}>Aceitar todos Right na sequência</button>
+      </div>
+      {sequenceSide && <div role="group" aria-label="Confirmar resolução da sequência">
+        <p>Confirmar {mergeSideLabel(sequenceSide)} em todos os trechos em conflito desta sequência? Escolhas ainda não salvas serão substituídas. As partes sem conflito serão preservadas. Conflitos especiais interromperão a execução para resolução manual.</p>
+        <div className="merge-actions"><button className="secondary small" disabled={locked} onClick={()=>setSequenceSide('')}>Cancelar</button>
+          <button className="primary small" disabled={locked} onClick={acceptAllSequence}>Confirmar e processar sequência</button></div>
+      </div>}
+    </div>
     <p>Left (esquerda): branch de destino. Right (direita): commit aplicado. As partes sem conflito serão preservadas.</p>
     <header className="merge-current-commit">
       <span className="merge-current-label">RESOLVENDO AGORA - COMMIT {commits.findIndex(c=>c.hash===conflictCommit?.hash)+1} DE {commits.length}</span>

@@ -114,6 +114,10 @@ public class BranchController {
         return runs.continueMerge(id,AuthController.actor(auth));
     }
     public record MergeRequest(@NotBlank String path,@NotBlank String version,@NotEmpty @Size(max=10000) List<@Pattern(regexp="left|right") String> choices) {}
+    public record SequenceSideRequest(@NotBlank @Pattern(regexp="left|right") String side) {}
+    @PostMapping("/runs/{id}/accept-sequence") public Models.RunView acceptSequence(@PathVariable String id,@Valid @RequestBody SequenceSideRequest request,Authentication auth) {
+        return runs.acceptSequence(id,AuthController.actor(auth),request.side());
+    }
     @PostMapping("/runs/{id}/conflicts") public Models.RunView resolveConflict(@PathVariable String id,@Valid @RequestBody MergeRequest request,Authentication auth) {
         return runs.resolveMerge(id,AuthController.actor(auth),new RunService.MergeChoice(request.path(),request.version(),request.choices()));
     }

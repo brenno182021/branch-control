@@ -205,6 +205,8 @@ O botão **Aplicar commits** executa os commits selecionados individualmente, na
 
 A tela identifica o hash e a posição do commit em resolução. Quando outro commit apresentar conflito, o resolvedor carrega os arquivos e as escolhas desse novo commit. É possível cancelar apenas o cherry-pick atual, preservando os commits anteriores já aplicados.
 
+As ações **Aceitar todos Left na sequência** e **Aceitar todos Right na sequência** permitem confirmar uma única escolha para os conflitos atuais e dos próximos commits selecionados. O servidor resolve apenas os trechos em conflito e continua os cherry-picks individualmente. A escolha termina ao concluir a execução, falhar ou encontrar um conflito especial (binário, exclusão ou renomeação), que exige resolução manual. Após reiniciar o aplicativo, a escolha deve ser confirmada novamente. O log registra o lado escolhido e os arquivos resolvidos.
+
 Execuções antigas com falha na preparação conjunta podem ser retomadas pelo botão **Recuperar seleção e aplicar individualmente**. A seleção é recuperada da execução, validada contra o estado do repositório e confirmada antes da aplicação. Usuários comuns devem simular a seleção recuperada antes de aplicar.
 
 ## Abrir a IDE para resolver conflitos no servidor Windows

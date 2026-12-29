@@ -9,6 +9,11 @@ export function abortCherryPick(runId,api=request) {
   return api('/runs/'+encodeURIComponent(runId)+'/abort',{method:'POST'});
 }
 
+export function acceptSequence(runId,side,api=request) {
+  if (!['left','right'].includes(side)) throw new Error('Selecione Left ou Right.');
+  return api('/runs/'+encodeURIComponent(runId)+'/accept-sequence',{method:'POST',body:{side}});
+}
+
 export function combinePendingCommits(runId,api=request) {
   return api('/runs/'+encodeURIComponent(runId)+'/combine',{method:'POST'});
 }

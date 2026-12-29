@@ -51,6 +51,66 @@ class ConflictIdeRunTest {
         id=snapshot("CONFLICT",false);jobs=new RunService(git,properties,store,environments);
     }
     @AfterEach void close(){if(jobs!=null)jobs.close();}
+    @Test void automaticRightResolvesTheSequenceAsSeparateCommits() throws Exception { automaticSequence("right"); }
+    @Test void automaticLeftPreservesNonConflictingChangesAndSeparateCommits() throws Exception { automaticSequence("left"); }
+    private void automaticSequence(String side) throws Exception {
+        command("cherry-pick","--abort");command("switch","origem");
+        Files.writeString(repo.resolve("second.txt"),"base second\n");command("add","second.txt");command("commit","-qm","second base");
+        String secondBase=command("rev-parse","HEAD");
+        Files.writeString(repo.resolve("second.txt"),"source second\n");
+        Files.writeString(repo.resolve("clean.txt"),"non-conflicting source content\n");
+        command("add","second.txt","clean.txt");command("commit","-qm","second selected");
+        String second=command("rev-parse","HEAD");command("switch","destino");command("cherry-pick",secondBase);
+        Files.writeString(repo.resolve("second.txt"),"target second\n");command("add","second.txt");command("commit","-qm","target second");
+        String targetHead=command("rev-parse","HEAD");
+        plan=git.prepare(repo.toString(),"origem","destino",LocalDate.now().plusDays(1)).inEnvironment(plan.environmentId(),plan.environmentRevision());
+        Actor admin=new Actor(owner.userId(),owner.username(),Groups.ADM);
+        RunView current=jobs.start(plan,List.of(conflictHash,second),false,admin);
+        current=awaitStopped(current.id(),admin);
+        assertEquals("CONFLICT",current.state());
+        jobs.acceptSequence(current.id(),admin,side);
+        current=awaitAutomaticStopped(current.id(),admin);
+        assertEquals("COMPLETED",current.state());
+        assertTrue(current.commits().stream().allMatch(c->c.state().equals("APPLIED")));
+        assertEquals("2",command("rev-list","--count",targetHead+"..HEAD"));
+        assertEquals(side.equals("left")?"target\n":"source\n",Files.readString(repo.resolve("conflict.txt")));
+        assertEquals(side.equals("left")?"target second\n":"source second\n",Files.readString(repo.resolve("second.txt")));
+        assertEquals("non-conflicting source content\n",Files.readString(repo.resolve("clean.txt")));
+        assertEquals("",git.operation(repo));
+    }
+    private RunView awaitAutomaticStopped(String runId,Actor actor) throws Exception {
+        long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
+        while(System.nanoTime()<deadline) {
+            RunView current=jobs.get(runId,actor);
+            if(List.of("COMPLETED","FAILED").contains(current.state())) return current;
+            if(current.state().equals("CONFLICT") && current.lines().stream().anyMatch(line->line.contains("Resolução automática interrompida:")))return current;
+            Thread.sleep(20);
+        }
+        throw new AssertionError("A resolução automática não terminou no prazo.");
+    }
+    @Test void automaticSequenceRejectsInvalidSideAndAnotherOwner() {
+        assertEquals(400,assertThrows(AppException.class,()->jobs.acceptSequence(id,owner,"both")).status());
+        assertEquals(404,assertThrows(AppException.class,()->jobs.acceptSequence(id,reader,"right")).status());
+        assertEquals(conflictHash,command("rev-parse","CHERRY_PICK_HEAD"));
+    }
+    @Test void automaticSequenceStopsAtAnUnsupportedConflictWithoutDiscardingAppliedCommits() throws Exception {
+        command("cherry-pick","--abort");command("switch","origem");
+        Files.writeString(repo.resolve("added.txt"),"source addition\n");command("add","added.txt");command("commit","-qm","source addition");
+        String second=command("rev-parse","HEAD");command("switch","destino");
+        Files.writeString(repo.resolve("added.txt"),"target addition\n");command("add","added.txt");command("commit","-qm","target addition");
+        String before=command("rev-parse","HEAD");
+        plan=git.prepare(repo.toString(),"origem","destino",LocalDate.now().plusDays(1)).inEnvironment(plan.environmentId(),plan.environmentRevision());
+        Actor admin=new Actor(owner.userId(),owner.username(),Groups.ADM);
+        RunView current=jobs.start(plan,List.of(conflictHash,second),false,admin);
+        current=awaitStopped(current.id(),admin);
+        jobs.acceptSequence(current.id(),admin,"right");
+        current=awaitAutomaticStopped(current.id(),admin);
+        assertEquals("CONFLICT",current.state());assertEquals("APPLIED",current.commits().get(0).state());
+        assertEquals(second,command("rev-parse","CHERRY_PICK_HEAD"));
+        assertEquals("1",command("rev-list","--count",before+"..HEAD"));
+        assertEquals("source\n",Files.readString(repo.resolve("conflict.txt")));
+        assertTrue(jobs.mergeFiles(current.id(),admin).stream().anyMatch(file->!file.unsupported().isEmpty()));
+    }
     @Test void individualApplicationResumesAndExposesTheNextConflict() throws Exception {
         command("cherry-pick","--abort");command("switch","origem");
         Files.writeString(repo.resolve("second.txt"),"base second\n");command("add","second.txt");command("commit","-qm","second base");
