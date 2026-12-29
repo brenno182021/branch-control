@@ -231,6 +231,13 @@ public class RunService implements AutoCloseable {
     }
     public record MergeFile(String path, String version, List<MergeText.Hunk> hunks, String unsupported) {}
     public record MergeChoice(String path, String version, List<String> choices) {}
+    private static boolean textConflictStages(String stages) {
+        List<String> metadata=stages.lines().map(line->line.split("\t",2)[0]).toList();
+        return metadata.size()>=2 && metadata.size()<=3
+                && metadata.stream().allMatch(line->line.startsWith("100644 ") || line.startsWith("100755 "))
+                && metadata.stream().anyMatch(line->line.endsWith(" 2"))
+                && metadata.stream().anyMatch(line->line.endsWith(" 3"));
+    }
     private Path mergePath(Path repo, String name) {
         Path file=repo.resolve(name).normalize();
         if(!file.startsWith(repo) || file.equals(repo) || name.contains("\\") || file.startsWith(repo.resolve(".git")))
@@ -257,7 +264,7 @@ public class RunService implements AutoCloseable {
                 if(name.isEmpty())continue;
                 try {
                     String stages=git.runner().require(context.repository(),"--literal-pathspecs","ls-files","--unmerged","--",name).output();
-                    if(stages.lines().count()!=3 || stages.lines().anyMatch(line->!line.startsWith("100644 ") && !line.startsWith("100755 ")))
+                    if(!textConflictStages(stages))
                         throw AppException.bad("Conflito estrutural ou arquivo especial. Resolva na IDE.");
                     String text=mergeContent(mergePath(context.repository(),name));
                     var hunks=MergeText.parse(text);
@@ -275,7 +282,7 @@ public class RunService implements AutoCloseable {
             Path file=mergePath(repo,choice.path());
             // Only ordinary text content conflicts can be handled here; other index modes need the IDE.
             String stages=git.runner().require(repo,"--literal-pathspecs","ls-files","--unmerged","--",choice.path()).output();
-            if(stages.lines().count()!=3 || stages.lines().anyMatch(line->!line.startsWith("100644 ") && !line.startsWith("100755 ")))
+            if(!textConflictStages(stages))
                 throw AppException.bad("Arquivo especial. Resolva na IDE.");
             try {
                 String text=mergeContent(file);
@@ -396,7 +403,7 @@ public class RunService implements AutoCloseable {
         return withMergeConflict(id,actor,false,(run,context)->{
             run.automaticSide=side;
             run.automaticResolving=true;
-            run.log("RESOLUÇÃO DA SEQUÊNCIA: "+(side.equals("right")?"receber origem (Left na tela)":"manter destino (Right na tela)")+" por "+actor.username()+". Somente trechos em conflito; commits separados. A escolha termina ao concluir ou interromper a execução.");
+            run.log("RESOLUÇÃO DA SEQUÊNCIA: "+(side.equals("right")?"receber origem (Left na tela)":"manter destino (Right na tela)")+" por "+actor.username()+". Textos preservam os trechos sem conflito; binários e conflitos estruturais usam a versão integral do lado escolhido. Commits separados. A escolha termina ao concluir ou interromper a execução.");
             run.state("RUNNING");
             executor.submit(()->{
                 ReentrantLock lock=git.lock(context.repository());lock.lock();
@@ -412,16 +419,14 @@ public class RunService implements AutoCloseable {
         run.automaticResolving=true;
         try {
             run.state("CONFLICT");
-            List<MergeFile> files=mergeFiles(run.id,actor);
-            if(files.stream().anyMatch(file->!file.unsupported().isEmpty()))
-                throw AppException.conflict("Há conflito binário, exclusão, renomeação ou arquivo especial. Resolva manualmente; a escolha automática foi interrompida.");
-            // Load and validate the complete current conflict before writing any resolution.
-            for(MergeFile file:files) {
-                RunView updated=resolveMerge(run.id,actor,new MergeChoice(file.path(),file.version(),Collections.nCopies(file.hunks().size(),side)));
-                if(file==files.get(files.size()-1) && !List.of("RUNNING","COMPLETED").contains(updated.state()))
-                    throw AppException.conflict("A continuação falhou. Confira o log antes de retomar.");
-            }
-            if(files.isEmpty() && !List.of("RUNNING","COMPLETED").contains(continueMerge(run.id,actor).state()))
+            RunView updated=withMergeConflict(run.id,actor,false,(current,context)->{
+                new AutomaticConflictResolver(git.runner()).resolve(repo,side,run::log);
+                if(!git.runner().require(repo,"diff","--name-only","--diff-filter=U","-z").output().isEmpty())
+                    throw AppException.conflict("Ainda existem arquivos não resolvidos neste commit. Confira os nomes no log.");
+                continueResolvedMerge(run,repo,actor);
+                return run.view(true);
+            });
+            if(!List.of("RUNNING","COMPLETED").contains(updated.state()))
                 throw AppException.conflict("A continuação falhou. Confira o log antes de retomar.");
         } catch(RuntimeException ex) {
             run.automaticSide="";

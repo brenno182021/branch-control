@@ -75,7 +75,7 @@ function Resolver({runId,commits,sourceBranch,targetBranch,conflictCommit,disabl
         <button className="secondary small" disabled={locked} onClick={()=>{setSequenceSide('right');setConfirmAbort(false);}}>Aceitar todos Right — manter destino na sequência</button>
       </div>
       {sequenceSide && <div role="group" aria-label="Confirmar resolução da sequência">
-        <p>Confirmar {mergeSideLabel(sequenceSide)} em todos os trechos em conflito desta sequência? Escolhas ainda não salvas serão substituídas. As partes sem conflito serão preservadas. Conflitos especiais interromperão a execução para resolução manual.</p>
+        <p>Confirmar {mergeSideLabel(sequenceSide)} em todos os conflitos desta sequência? Escolhas ainda não salvas serão substituídas. Em textos, as partes sem conflito serão preservadas. Em binários e conflitos de exclusão ou renomeação, será usada a versão completa do lado escolhido, inclusive sua exclusão. Links simbólicos e submódulos exigem resolução manual.</p>
         <div className="merge-actions"><button className="secondary small" disabled={locked} onClick={()=>setSequenceSide('')}>Cancelar</button>
           <button className="primary small" disabled={locked} onClick={acceptAllSequence}>Confirmar e processar sequência</button></div>
       </div>}

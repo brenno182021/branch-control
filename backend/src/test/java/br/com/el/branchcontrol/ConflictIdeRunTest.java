@@ -53,6 +53,27 @@ class ConflictIdeRunTest {
     @AfterEach void close(){if(jobs!=null)jobs.close();}
     @Test void automaticRightResolvesTheSequenceAsSeparateCommits() throws Exception { automaticSequence("right"); }
     @Test void automaticLeftPreservesNonConflictingChangesAndSeparateCommits() throws Exception { automaticSequence("left"); }
+    @Test void automaticSequenceContinuesAcrossFilesAddedOnBothBranches() throws Exception {
+        command("cherry-pick","--abort");command("switch","origem");
+        List<String> selected=new ArrayList<>();selected.add(conflictHash);
+        for(String file:List.of("second.txt","third.txt")) {
+            Files.writeString(repo.resolve(file),"origin "+file+"\n");command("add",file);command("commit","-qm","source "+file);
+            selected.add(command("rev-parse","HEAD"));
+        }
+        command("switch","destino");
+        for(String file:List.of("second.txt","third.txt"))Files.writeString(repo.resolve(file),"destination "+file+"\n");
+        command("add","second.txt","third.txt");command("commit","-qm","target additions");
+        String before=command("rev-parse","HEAD");
+        plan=git.prepare(repo.toString(),"origem","destino",LocalDate.now().plusDays(1)).inEnvironment(plan.environmentId(),plan.environmentRevision());
+        Actor admin=new Actor(owner.userId(),owner.username(),Groups.ADM);
+        RunView current=jobs.start(plan,selected,false,admin);current=awaitStopped(current.id(),admin);
+        jobs.acceptSequence(current.id(),admin,"right");
+        current=awaitAutomaticStopped(current.id(),admin);
+        assertEquals("COMPLETED",current.state());
+        assertTrue(current.commits().stream().allMatch(commit->commit.state().equals("APPLIED")));
+        assertEquals("3",command("rev-list","--count",before+"..HEAD"));
+        for(String file:List.of("second.txt","third.txt"))assertEquals("origin "+file+"\n",Files.readString(repo.resolve(file)));
+    }
     private void automaticSequence(String side) throws Exception {
         command("cherry-pick","--abort");command("switch","origem");
         Files.writeString(repo.resolve("second.txt"),"base second\n");command("add","second.txt");command("commit","-qm","second base");
@@ -95,7 +116,10 @@ class ConflictIdeRunTest {
     }
     @Test void automaticSequenceStopsAtAnUnsupportedConflictWithoutDiscardingAppliedCommits() throws Exception {
         command("cherry-pick","--abort");command("switch","origem");
-        Files.writeString(repo.resolve("added.txt"),"source addition\n");command("add","added.txt");command("commit","-qm","source addition");
+        command("config","core.symlinks","false");
+        Files.writeString(repo.resolve("added.txt"),"link-target");command("add","added.txt");
+        String linkBlob=command("hash-object","-w","added.txt");
+        command("update-index","--cacheinfo","120000,"+linkBlob+",added.txt");command("commit","-qm","source symbolic link");
         String second=command("rev-parse","HEAD");command("switch","destino");
         Files.writeString(repo.resolve("added.txt"),"target addition\n");command("add","added.txt");command("commit","-qm","target addition");
         String before=command("rev-parse","HEAD");
