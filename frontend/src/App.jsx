@@ -6,6 +6,8 @@ import {completeRun, keepPendingSelection, canOfferPush, sendConfirmedPush, sele
 import AssistantChat from './AssistantChat.jsx';
 import ConflictIde from './ConflictIde.jsx';
 import MergeResolver from './MergeResolver.jsx';
+import {rememberPush,forgetConfirmedPush} from './push-reminder.js';
+import './push-reminder.css';
 
 function BranchIcon() {
   return <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -22,11 +24,11 @@ function Confirmation({value, onCancel, onConfirm, busy}) {
     if (value && !dialog.current.open) dialog.current.showModal();
     if (!value && dialog.current.open) dialog.current.close();
   }, [value]);
-  return <dialog ref={dialog} onCancel={event => {event.preventDefault(); if (!busy) onCancel();}}>
+  return <dialog ref={dialog} className={value?.kind==='push'?'push-confirmation':undefined} onCancel={event => {event.preventDefault(); if (!busy) onCancel();}}>
     {value && <>
-      <div className="eyebrow">CONFIRMAR OPERAÇÃO</div>
-      <h2>{value.kind === 'push' ? 'Enviar os commits ao remoto?' : value.kind === 'version' ? 'Criar a branch da versão atual?' : value.kind === 'switch' ? 'Trocar a branch ativa?' : 'Aplicar os commits selecionados?'}</h2>
-      <p>{value.kind === 'push' ? 'Os cherry-picks foram aplicados localmente. Deseja fazer push para a branch abaixo?' : value.kind === 'version' ? 'A branch abaixo será criada a partir da release mais recente, ativada e enviada ao origin.' : value.kind === 'switch' ? 'O checkout será alterado para a branch abaixo.' :
+      <div className="eyebrow">{value.kind === 'push' ? 'PUSH PENDENTE' : 'CONFIRMAR OPERAÇÃO'}</div>
+      <h2>{value.kind === 'push' ? 'Falta enviar os commits ao remoto' : value.kind === 'version' ? 'Criar a branch da versão atual?' : value.kind === 'switch' ? 'Trocar a branch ativa?' : 'Aplicar os commits selecionados?'}</h2>
+      <p>{value.kind === 'push' ? 'A aplicação foi concluída localmente. Os commits desta execução ainda precisam ser enviados ao remoto.' : value.kind === 'version' ? 'A branch abaixo será criada a partir da release mais recente, ativada e enviada ao origin.' : value.kind === 'switch' ? 'O checkout será alterado para a branch abaixo.' :
         `Serão aplicados ${value.count} commits na branch abaixo, na ordem apresentada.`}</p>
       <div className="confirm-branch"><BranchIcon/><strong>{value.kind === 'push' ? value.remote + '/' + value.targetBranch : value.target}</strong></div>
       {value.kind === 'push' && <><p>HEAD: <code title={value.head}>{value.head.slice(0,12)}</code></p><p className="muted">O envio inclui os commits locais até esse HEAD. Se o remoto tiver alterações incompatíveis, o Git recusará o envio.</p></>}
@@ -34,8 +36,8 @@ function Confirmation({value, onCancel, onConfirm, busy}) {
       {value.repositoryPath && <p className="muted">{value.repositoryPath}</p>}
       {value.error && <p className="inline-warning" role="alert">{value.error}</p>}
       {value.kind === 'apply' && <p className="muted">Os commits serão aplicados individualmente. Se houver conflito, resolva os arquivos na tela para continuar com os próximos commits.</p>}
-      <div className="actions end"><button className="secondary" onClick={onCancel} disabled={busy} autoFocus>{value.kind === 'push' ? 'Agora não' : 'Cancelar'}</button>
-        <button className="primary" onClick={onConfirm} disabled={busy}>{busy ? 'Aguarde…' : value.kind === 'push' ? 'Fazer push' : value.kind === 'version' ? 'Criar e enviar branch' : value.kind === 'switch' ? 'Trocar branch' : 'Aplicar commits'}</button></div>
+      <div className="actions end"><button className="secondary" onClick={onCancel} disabled={busy} autoFocus>{value.kind === 'push' ? 'Lembrar depois' : 'Cancelar'}</button>
+        <button className="primary" onClick={onConfirm} disabled={busy}>{busy ? 'Aguarde…' : value.kind === 'push' ? 'Enviar ao remoto agora' : value.kind === 'version' ? 'Criar e enviar branch' : value.kind === 'switch' ? 'Trocar branch' : 'Aplicar commits'}</button></div>
     </>}
   </dialog>;
 }
@@ -59,6 +61,8 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [confirmation, setConfirmation] = useState(null);
+  const [pendingPushes,setPendingPushes]=useState({});
+  const pushReminder=pendingPushes[environmentId];
   const [followLog, setFollowLog] = useState(true);
   const fileInput = useRef(null);
   const logPanel = useRef(null);
@@ -82,6 +86,13 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
     setBusy(true); setError(''); setNotice('');
     try { await action(); } catch (err) { setError(err.message); }
     finally { setBusy(false); }
+  }
+
+  function showPushOffer(offer,completedRun) {
+    const reminder=rememberPush({},offer,completedRun)[completedRun.environmentId];
+    if(!reminder)return;
+    setPendingPushes(previous=>rememberPush(previous,offer,completedRun));
+    setConfirmation({kind:'push',...reminder});
   }
 
   useEffect(() => {
@@ -127,7 +138,7 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
               }
             }
             if (result.warning) setError(result.warning);
-            if (result.pushOffer) setConfirmation({kind:'push',...result.pushOffer});
+            if (result.pushOffer) showPushOffer(result.pushOffer,current);
             const preparationError = combinedPreparationFailure(current);
             if (preparationError) setError('Não foi possível preparar o commit único. Confira os detalhes em Acompanhar execução.');
             setNotice(current.state === 'FAILED' ? '' : current.simulation ? (current.state === 'COMPLETED' ? 'Simulação concluída. Confira o resultado e o log.' : '') :
@@ -274,6 +285,7 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
         try {await sendConfirmedPush(offer);}
         catch (err) {setConfirmation({...offer,error:err.message});throw err;}
         setConfirmation(null);
+        setPendingPushes(previous=>forgetConfirmedPush(previous,offer));
         setNotice(`Push concluído para ${offer.remote}/${offer.targetBranch}.`);
         setRun(await request('/runs/' + offer.runId));
       });
@@ -293,6 +305,19 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
 
       {error && <div className="alert error" role="alert"><strong>Não foi possível concluir</strong><span>{error}</span><button onClick={() => setError('')} aria-label="Fechar erro">×</button></div>}
       {notice && <div className="alert success" role="status">{notice}</div>}
+
+      {pushReminder && allowed('APPLY') && <section className="push-reminder" role="alert" aria-label="Envio ao remoto pendente">
+        <div className="push-reminder-icon" aria-hidden="true">↑</div>
+        <div className="push-reminder-content"><span className="push-reminder-badge">PUSH PENDENTE</span>
+          <h2>Aplicação concluída. Falta enviar ao remoto!</h2>
+          <p>{pushReminder.appliedCount} commit(s) aplicado(s) localmente nesta execução. Confirme o envio para <strong>{pushReminder.remote}/{pushReminder.targetBranch}</strong>.</p>
+          <small>O aviso permanece nesta sessão mesmo ao escolher “Lembrar depois”.</small>
+        </div>
+        <button className="primary" disabled={locked} onClick={()=>act(async()=>{
+          const offer=await request('/runs/'+pushReminder.runId+'/push-preview');
+          setConfirmation({kind:'push',...pushReminder,...offer});
+        })}>Enviar ao remoto (push)</button>
+      </section>}
 
       <section className="panel repository-panel" aria-labelledby="repository-title">
         <div className="section-heading"><div><span className="section-number">01</span><h2 id="repository-title">Repositório</h2></div>
@@ -373,7 +398,7 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
       <section className="panel log-section" aria-labelledby="log-title"><div className="section-heading"><div><span className="section-number">LOG</span><h2 id="log-title">Acompanhar execução</h2>
           {run && <span className={'run-state state-' + run.state.toLowerCase()}>{running && <i className="spinner"/>}{displayState(run.state)}</span>}</div>
         <div className="actions">{canOfferPush(run,user,allowed('APPLY')) && run.environmentId === environmentId && <button className="secondary small" disabled={locked} onClick={() => act(async () => {
-          const offer=await request('/runs/'+run.id+'/push-preview');setConfirmation({kind:'push',...offer});
+          const offer=await request('/runs/'+run.id+'/push-preview');showPushOffer(offer,run);
         })}>Enviar ao remoto (push)</button>}<label className="follow-label"><input type="checkbox" checked={followLog} onChange={event => setFollowLog(event.target.checked)}/>Seguir log</label>
           <button className="secondary small" disabled={!run || busy} onClick={() => act(async () => downloadText('branch-control-' + run.id + '.log', await request('/runs/' + run.id + '/log')))}>Baixar log</button></div></div>
         {failedApplication && <div className="conflict-help" role="alert">
