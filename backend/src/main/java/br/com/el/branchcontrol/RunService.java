@@ -116,7 +116,7 @@ public class RunService implements AutoCloseable {
                 if (!run.simulation) git.validateStep(repo, run.plan.targetBranch(), expectedHead);
                 String state = git.pickState(working, commit.hash(), "HEAD");
                 run.log(state + ": " + commit.hash() + " | " + commit.message());
-                if (!state.equals("PENDING")) { run.progress(commit, state, ""); continue; }
+                if (!state.equals("PENDING")) { run.progress(commit, state, run.simulation ? "" : expectedHead); continue; }
                 var result = run.simulation
                         ? git.runner().run(working, "-c", "color.advice=false", "cherry-pick", "--no-gpg-sign", commit.hash())
                         : git.runner().run(working, "cherry-pick", "--no-gpg-sign", commit.hash());
@@ -190,16 +190,25 @@ public class RunService implements AutoCloseable {
         Path repo=git.resolveRepository(plan.repositoryPath());
         Set<String> candidates=plan.commits().stream().map(Commit::hash).collect(java.util.stream.Collectors.toSet());
         Map<String,Set<String>> applications=new HashMap<>();
+        Set<String> legacyRecognized=new HashSet<>();
         for(Execution run:runs.values()) {
             if(run.simulation)continue;
             try { if(!Path.of(run.plan.repositoryPath()).toRealPath().equals(repo))continue; }
             catch(IOException ex) { continue; }
             for(CommitProgress progress:run.view(false).commits()) {
-                if(progress.state().equals("APPLIED") && candidates.contains(progress.hash()) && progress.newHash()!=null && !progress.newHash().isBlank())
-                    applications.computeIfAbsent(progress.newHash(),hash->new HashSet<>()).add(progress.hash());
+                if(!candidates.contains(progress.hash()))continue;
+                if(List.of("APPLIED","PRESENT","EQUIVALENT").contains(progress.state())) {
+                    if(progress.newHash()!=null && !progress.newHash().isBlank())
+                        applications.computeIfAbsent(progress.newHash(),hash->new HashSet<>()).add(progress.hash());
+                    else if(List.of("PRESENT","EQUIVALENT").contains(progress.state()))legacyRecognized.add(progress.hash());
+                }
             }
         }
         List<Commit> pending=new GitAppliedHistory(git.runner()).pending(repo,plan.targetHead(),plan.commits(),applications);
+        // Older skipped results did not retain their target HEAD; recheck them rather than trusting their label.
+        Set<String> confirmed=new HashSet<>();
+        for(Commit commit:pending)if(legacyRecognized.contains(commit.hash()) && !git.pickState(repo,commit.hash(),plan.targetHead()).equals("PENDING"))confirmed.add(commit.hash());
+        pending=pending.stream().filter(commit->!confirmed.contains(commit.hash())).toList();
         return new Plan(plan.id(),plan.repositoryPath(),plan.sourceBranch(),plan.targetBranch(),plan.sourceHead(),plan.targetHead(),
                 plan.cutoff(),plan.zoneId(),plan.createdAt(),pending,plan.environmentId(),plan.environmentRevision());
     }

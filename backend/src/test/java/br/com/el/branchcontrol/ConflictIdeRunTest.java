@@ -51,6 +51,17 @@ class ConflictIdeRunTest {
         id=snapshot("CONFLICT",false);jobs=new RunService(git,properties,store,environments);
     }
     @AfterEach void close(){if(jobs!=null)jobs.close();}
+    @Test void emptyResolutionIsNotListedAgainAfterKeepingDestination() throws Exception {
+        var file=jobs.mergeFiles(id,owner).get(0);
+        RunView done=jobs.resolveMerge(id,owner,new RunService.MergeChoice(file.path(),file.version(),Collections.nCopies(file.hunks().size(),"left")));
+        assertEquals("COMPLETED",done.state());
+        String result=done.commits().get(0).newHash();
+        assertEquals("",command("diff",head,result));
+        Plan raw=git.prepare(repo.toString(),"origem","destino",LocalDate.now().plusDays(1)).inEnvironment(plan.environmentId(),plan.environmentRevision());
+        assertTrue(jobs.excludeVerifiedApplications(raw,owner).commits().isEmpty());
+        jobs.close();jobs=new RunService(git,properties,store,environments);
+        assertTrue(jobs.excludeVerifiedApplications(raw,owner).commits().isEmpty());
+    }
     @Test void newPreviewExcludesResolvedApplicationsOnlyWhenTheirResultIsInTargetHistory() throws Exception {
         String originalTarget=head;
         var file=jobs.mergeFiles(id,owner).get(0);

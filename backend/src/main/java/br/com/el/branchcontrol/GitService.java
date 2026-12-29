@@ -93,6 +93,13 @@ public class GitService {
             if (OffsetDateTime.parse(commit.date()).toInstant().isBefore(exclusiveEnd)) commits.add(commit);
         }
         List<Commit> pending = equivalence.pending(repo, target.head(), commits);
+        // Native cherry also recognizes equivalent empty commits, which have no patch-id output.
+        if(!pending.isEmpty()) {
+            Set<String> equivalent=new HashSet<>();
+            runner.require(repo,"cherry",target.head(),source.head()).output().lines()
+                    .filter(line->line.startsWith("- ")).map(line->line.substring(2).strip()).forEach(equivalent::add);
+            pending=pending.stream().filter(commit->!equivalent.contains(commit.hash())).toList();
+        }
         LOG.info("Prévia: repositório={}, origem={}, destino={}, limite={}, commits={}",
                 repo, source.name(), target.name(), cutoff, pending.size());
         return createPlan(repo, source, target, cutoff, pending);
