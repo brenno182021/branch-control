@@ -16,7 +16,7 @@ function BranchIcon() {
   </svg>;
 }
 
-function Confirmation({value, onCancel, onConfirm, busy}) {
+function Confirmation({value, onCancel, onConfirm, onIndividual, busy}) {
   const dialog = useRef(null);
   useEffect(() => {
     if (value && !dialog.current.open) dialog.current.showModal();
@@ -33,6 +33,10 @@ function Confirmation({value, onCancel, onConfirm, busy}) {
       {value.kind === 'version' && <p>Release de base: <strong>{value.release.replace('refs/remotes/', '')}</strong></p>}
       {value.repositoryPath && <p className="muted">{value.repositoryPath}</p>}
       {value.error && <p className="inline-warning" role="alert">{value.error}</p>}
+      {value.kind === 'apply' && value.combined && value.error && <div className="conflict-help">
+        <p>A preparação do commit único falhou antes de iniciar a aplicação. Para resolver os conflitos na tela, você pode aplicar os commits individualmente. Eles serão mantidos como commits separados.</p>
+        <button className="secondary" disabled={busy} onClick={onIndividual}>Mudar para aplicação individual</button>
+      </div>}
       {value.kind === 'apply' && <p className="muted">{value.combined?'A seleção será reunida em um único commit, preservando a mensagem original do primeiro commit selecionado. Todos os arquivos em conflito serão exibidos juntos.':'Os commits serão aplicados individualmente, na ordem selecionada.'}</p>}
       <div className="actions end"><button className="secondary" onClick={onCancel} disabled={busy} autoFocus>{value.kind === 'push' ? 'Agora não' : 'Cancelar'}</button>
         <button className="primary" onClick={onConfirm} disabled={busy}>{busy ? 'Aguarde…' : value.kind === 'push' ? 'Fazer push' : value.kind === 'version' ? 'Criar e enviar branch' : value.kind === 'switch' ? 'Trocar branch' : 'Aplicar commits'}</button></div>
@@ -231,7 +235,13 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
     if (!simulation && !simulationReady) { setError('Conclua uma simulação sua para esta prévia e seleção exata, na mesma ordem.'); return; }
     if (!matchesContext || inputChanged) { setError('A prévia não corresponde ao repositório ou às branches atuais. Gere a lista novamente.'); return; }
     await act(async () => {
-      const created = await request(selectionRunPath(plan.id,{simulation,combined}), {method: 'POST', body: {selectedHashes: hashes, simulation}});
+      let created;
+      try {
+        created = await request(selectionRunPath(plan.id,{simulation,combined}), {method: 'POST', body: {selectedHashes: hashes, simulation}});
+      } catch (err) {
+        if (!simulation) setConfirmation(current => current?.kind === 'apply' ? {...current, error: err.message} : current);
+        throw err;
+      }
       pendingCompletion.current = created.id;
       setRun(created); setFollowLog(true); setConfirmation(null);
       setHistory((await request('/runs')).filter(item => item.environmentId === environment.id));
@@ -382,7 +392,11 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
       </section>
       <footer><span>Branch Control · Ferramenta local</span><span>Datas em America/Sao_Paulo · Logs preservados no disco</span></footer>
     </main>
-    <Confirmation value={confirmation} busy={busy} onCancel={() => setConfirmation(null)} onConfirm={confirm}/>
+    <Confirmation value={confirmation} busy={busy} onCancel={() => setConfirmation(null)} onConfirm={confirm}
+      onIndividual={() => {
+        setCombinedMode(false);setError('');
+        setConfirmation(current => current?.kind === 'apply' ? {...current,combined:false,error:''} : current);
+      }}/>
     <AssistantChat context={{environmentId:environment?.id,planId:plan?.id,runId:run?.id}} environmentName={environment?.name}/>
   </div>;
 }
