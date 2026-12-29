@@ -51,6 +51,20 @@ class ConflictIdeRunTest {
         id=snapshot("CONFLICT",false);jobs=new RunService(git,properties,store,environments);
     }
     @AfterEach void close(){if(jobs!=null)jobs.close();}
+    @Test void combinedPreparationFailureIsReturnedAsVisibleExecution() throws Exception {
+        command("cherry-pick","--abort");command("switch","origem");
+        commit("omitted dependency");String last=commit("last selected");
+        command("switch","destino");
+        plan=git.prepare(repo.toString(),"origem","destino",LocalDate.now().plusDays(1)).inEnvironment(plan.environmentId(),plan.environmentRevision());
+        Actor admin=new Actor(owner.userId(),owner.username(),Groups.ADM);
+        RunView failed=jobs.startCombined(plan,List.of(conflictHash,last),admin);
+        assertEquals("FAILED",failed.state());
+        assertEquals(2,failed.commits().size());
+        assertTrue(failed.lines().stream().anyMatch(line->line.contains("PREPARACAO_CONJUNTA_FALHOU:")));
+        assertTrue(jobs.get(failed.id(),admin).lines().stream().anyMatch(line->line.contains(last)));
+        assertEquals(head,command("rev-parse","HEAD"));assertEquals("",git.operation(repo));
+        assertEquals("",command("status","--porcelain"));
+    }
     String command(String...args){return runner.require(repo,args).output().strip();}
     String commit(String contents) throws Exception {
         Files.writeString(repo.resolve("conflict.txt"),contents+"\n");command("add","conflict.txt");command("commit","-qm",contents);return command("rev-parse","HEAD");

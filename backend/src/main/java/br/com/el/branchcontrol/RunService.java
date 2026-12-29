@@ -341,7 +341,17 @@ public class RunService implements AutoCloseable {
         if(!lock.tryLock())throw AppException.conflict("Há uma operação em andamento neste repositório.");
         try {
             git.validateExecution(plan);
-            Plan combined=combinedPlan(plan,selection,plan.targetHead());
+            Plan combined;
+            try {
+                combined=combinedPlan(plan,selection,plan.targetHead());
+            } catch (AppException ex) {
+                String id=UUID.randomUUID().toString();
+                Execution failed=new Execution(id,plan,selection,false,actor);
+                failed.persist();runs.put(id,failed);
+                failed.log("PREPARACAO_CONJUNTA_FALHOU: "+ex.getMessage());
+                failed.finish("FAILED","A preparação do commit único falhou. Nenhum commit foi aplicado ao destino. Confira os detalhes acima ou use a aplicação individual para resolver os conflitos na tela.");
+                return failed.view(true);
+            }
             git.validateExecution(plan);
             return queueCombined(combined,actor,null);
         } finally { lock.unlock(); }

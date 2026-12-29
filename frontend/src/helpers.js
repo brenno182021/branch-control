@@ -63,3 +63,9 @@ export function formatDate(value, withTime = false) {
     ...(withTime ? {hour: '2-digit', minute: '2-digit', second: '2-digit'} : {})
   }).format(date);
 }
+export function combinedPreparationFailure(run) {
+  if (!run || run.simulation || run.state !== 'FAILED') return '';
+  const marker = 'PREPARACAO_CONJUNTA_FALHOU: ';
+  const line = run.lines?.find(value => value.includes(marker));
+  return line ? line.slice(line.indexOf(marker) + marker.length) : '';
+}

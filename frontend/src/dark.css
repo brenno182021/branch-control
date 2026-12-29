@@ -96,3 +96,4 @@ dialog::backdrop { background: #050c08bb; }
 dialog p { color: #b6c9af; }
 .confirm-branch { color: #cfebd5; background: #294430; border-color: #4a7051; }
 .muted { color: #afc2a7 !important; }
+.preparation-error { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; }

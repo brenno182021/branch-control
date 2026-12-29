@@ -1,7 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {hasExactSimulation, hasPermission, isAdministrator} from './auth.js';
 import {request, downloadText} from './api.js';
-import {displayState, formatDate, isActiveRun, localDate, selectedInPlanOrder, toggleVisible, planMatchesContext, conflictGuidance} from './helpers.js';
+import {displayState, formatDate, isActiveRun, localDate, selectedInPlanOrder, toggleVisible, planMatchesContext, conflictGuidance, combinedPreparationFailure} from './helpers.js';
 import {completeRun, keepPendingSelection, canOfferPush, sendConfirmedPush, selectionRunPath} from './run-completion.js';
 import AssistantChat from './AssistantChat.jsx';
 import ConflictIde from './ConflictIde.jsx';
@@ -133,7 +133,9 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
             }
             if (result.warning) setError(result.warning);
             if (result.pushOffer) setConfirmation({kind:'push',...result.pushOffer});
-            setNotice(current.simulation ? (current.state === 'COMPLETED' ? 'Simulação concluída. Confira o resultado e o log.' : '') :
+            const preparationError = combinedPreparationFailure(current);
+            if (preparationError) setError('Não foi possível preparar o commit único. Confira os detalhes em Acompanhar execução.');
+            setNotice(current.state === 'FAILED' ? '' : current.simulation ? (current.state === 'COMPLETED' ? 'Simulação concluída. Confira o resultado e o log.' : '') :
               result.remaining ? `Execução finalizada. ${result.remaining.commits.length} commits continuam pendentes na lista.` : 'Execução finalizada. Não foi possível renovar a lista; confira o estado do repositório.');
           }
         }
@@ -156,6 +158,7 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
   const allVisible = visible.length > 0 && visible.every(commit => selected.has(commit.hash));
   const progress = new Map((run?.commits || []).map(commit => [commit.hash, commit]));
   const conflictHelp = conflictGuidance(run);
+  const preparationFailure = combinedPreparationFailure(run);
   const targetActive = Boolean(repo && target && target === repo.currentBranch);
   const matchesContext = Boolean(environment && planMatchesContext(plan, repo, source, target, cutoff, environment));
   const inputChanged = Boolean(repo && path.trim() !== repo.path);
@@ -244,6 +247,7 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
       }
       pendingCompletion.current = created.id;
       setRun(created); setFollowLog(true); setConfirmation(null);
+      if (created.state === 'FAILED') requestAnimationFrame(() => logPanel.current?.scrollIntoView({behavior:'smooth',block:'center'}));
       setHistory((await request('/runs')).filter(item => item.environmentId === environment.id));
     });
   }
@@ -377,6 +381,16 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
           const offer=await request('/runs/'+run.id+'/push-preview');setConfirmation({kind:'push',...offer});
         })}>Enviar ao remoto (push)</button>}<label className="follow-label"><input type="checkbox" checked={followLog} onChange={event => setFollowLog(event.target.checked)}/>Seguir log</label>
           <button className="secondary small" disabled={!run || busy} onClick={() => act(async () => downloadText('branch-control-' + run.id + '.log', await request('/runs/' + run.id + '/log')))}>Baixar log</button></div></div>
+        {preparationFailure && <div className="conflict-help" role="alert">
+          <strong>Não foi possível preparar o commit único.</strong>
+          <pre className="preparation-error">{preparationFailure}</pre>
+          <p>Nenhum commit foi aplicado ao destino. A aplicação individual permite resolver os conflitos na tela e mantém os commits separados.</p>
+          <button className="secondary" disabled={!canApply} onClick={() => {
+            setCombinedMode(false);
+            setConfirmation({kind:'apply',combined:false,count:hashes.length,target,repositoryPath:repo.path});
+          }}>Aplicar individualmente e resolver conflitos</button>
+          {!canApply && <p>{applyBlocked}</p>}
+        </div>}
         {conflictHelp && <div className="conflict-help"><strong>{conflictHelp.title}</strong>
           <p>{conflictHelp.introduction}</p>
           {conflictHelp.repositoryPath && <p>Pasta no servidor: <code>{conflictHelp.repositoryPath}</code></p>}

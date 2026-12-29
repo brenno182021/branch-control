@@ -39,3 +39,12 @@ test('failed and interrupted runs retain recovery when a commit is still in conf
     assert.equal(conflictGuidance({state,simulation:true,commits:[{state:'CONFLICT'}]}),null);
   }
 });
+test('combined preparation failures expose their full details without offering merge for a discarded sandbox', async () => {
+  const {combinedPreparationFailure} = await import('../src/helpers.js');
+  const message = 'Não foi possível juntar a seleção.\nCONFLICT: arquivo.java';
+  const run = {state:'FAILED',simulation:false,lines:['[date] PREPARACAO_CONJUNTA_FALHOU: '+message]};
+  assert.equal(combinedPreparationFailure(run),message);
+  assert.equal(combinedPreparationFailure({...run,simulation:true}),'');
+  assert.equal(combinedPreparationFailure({...run,state:'COMPLETED'}),'');
+  assert.equal(combinedPreparationFailure({...run,lines:[]}),'');
+});
