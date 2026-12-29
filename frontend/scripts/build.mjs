@@ -1,5 +1,5 @@
 import {build} from 'esbuild';
-import {mkdir, copyFile} from 'node:fs/promises';
+import {mkdir, copyFile, cp} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {versionAssets} from './version-assets.mjs';
@@ -29,5 +29,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   await prepare();
   await build(options);
   await versionAssets(path.join(root, 'dist'));
+  if (process.argv.includes('--backend')) {
+    await cp(path.join(root,'dist'),path.resolve(root,'../backend/src/main/resources/static'),{recursive:true});
+  }
 }
 
