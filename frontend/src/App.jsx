@@ -2,7 +2,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {hasExactSimulation, hasPermission, isAdministrator} from './auth.js';
 import {request, downloadText} from './api.js';
 import {displayState, formatDate, isActiveRun, localDate, selectedInPlanOrder, toggleVisible, planMatchesContext, conflictGuidance, combinedPreparationFailure} from './helpers.js';
-import {completeRun, keepPendingSelection, canOfferPush, sendConfirmedPush, selectionRunPath} from './run-completion.js';
+import {completeRun, keepPendingSelection, canOfferPush, sendConfirmedPush, selectionRunPath, recoverIndividualSelection} from './run-completion.js';
 import AssistantChat from './AssistantChat.jsx';
 import ConflictIde from './ConflictIde.jsx';
 import MergeResolver from './MergeResolver.jsx';
@@ -159,6 +159,7 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
   const progress = new Map((run?.commits || []).map(commit => [commit.hash, commit]));
   const conflictHelp = conflictGuidance(run);
   const preparationFailure = combinedPreparationFailure(run);
+  const failedApplication = run && !run.simulation && run.state === 'FAILED' && !run.commits.some(commit => commit.state === 'CONFLICT');
   const targetActive = Boolean(repo && target && target === repo.currentBranch);
   const matchesContext = Boolean(environment && planMatchesContext(plan, repo, source, target, cutoff, environment));
   const inputChanged = Boolean(repo && path.trim() !== repo.path);
@@ -381,15 +382,22 @@ export default function App({user, environments, onLockChange, onCreateEnvironme
           const offer=await request('/runs/'+run.id+'/push-preview');setConfirmation({kind:'push',...offer});
         })}>Enviar ao remoto (push)</button>}<label className="follow-label"><input type="checkbox" checked={followLog} onChange={event => setFollowLog(event.target.checked)}/>Seguir log</label>
           <button className="secondary small" disabled={!run || busy} onClick={() => act(async () => downloadText('branch-control-' + run.id + '.log', await request('/runs/' + run.id + '/log')))}>Baixar log</button></div></div>
-        {preparationFailure && <div className="conflict-help" role="alert">
-          <strong>Não foi possível preparar o commit único.</strong>
-          <pre className="preparation-error">{preparationFailure}</pre>
-          <p>Nenhum commit foi aplicado ao destino. A aplicação individual permite resolver os conflitos na tela e mantém os commits separados.</p>
-          <button className="secondary" disabled={!canApply} onClick={() => {
-            setCombinedMode(false);
-            setConfirmation({kind:'apply',combined:false,count:hashes.length,target,repositoryPath:repo.path});
-          }}>Aplicar individualmente e resolver conflitos</button>
-          {!canApply && <p>{applyBlocked}</p>}
+        {failedApplication && <div className="conflict-help" role="alert">
+          <strong>{preparationFailure ? 'Não foi possível preparar o commit único.' : 'A aplicação falhou.'}</strong>
+          {preparationFailure && <pre className="preparation-error">{preparationFailure}</pre>}
+          <p>Recupere os commits pendentes desta execução para aplicar individualmente e resolver os conflitos na tela. Os commits serão mantidos separados.</p>
+          <button className="secondary" disabled={locked || !allowed('APPLY') || run.environmentId !== environmentId} onClick={() => act(async () => {
+            const recovered = await recoverIndividualSelection(run);
+            acceptRepository(recovered.repository,true);
+            setPlan(recovered.plan);setSource(recovered.plan.sourceBranch);setTarget(recovered.plan.targetBranch);setCutoff(recovered.plan.cutoff);
+            setSelected(new Set(recovered.hashes));setSearch('');setCombinedMode(false);
+            if (!isAdministrator(user)) {
+              setNotice('Seleção recuperada. Simule novamente antes de aplicar individualmente.');
+              return;
+            }
+            setConfirmation({kind:'apply',combined:false,count:recovered.hashes.length,target:recovered.plan.targetBranch,repositoryPath:recovered.repository.path});
+          })}>Recuperar seleção e aplicar individualmente</button>
+          {run.environmentId !== environmentId && <p>Selecione o ambiente desta execução para continuar.</p>}
         </div>}
         {conflictHelp && <div className="conflict-help"><strong>{conflictHelp.title}</strong>
           <p>{conflictHelp.introduction}</p>

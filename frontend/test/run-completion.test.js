@@ -78,3 +78,15 @@ test('joint mode applies as a single commit while simulation keeps its existing 
   assert.equal(selectionRunPath('plan',{combined:false}),'/plans/plan/runs');
   assert.equal(selectionRunPath('plan',{combined:true,simulation:true}),'/plans/plan/runs');
 });
+test('failed execution recovery restores only its pending selection without applying anything', async () => {
+  const {recoverIndividualSelection} = await import('../src/run-completion.js');
+  const calls=[];
+  const plan={targetBranch:'target',targetHead:'head',commits:[{hash:'done'},{hash:'pending'},{hash:'unselected'}]};
+  const repository={currentBranch:'target',head:'head',dirtyTracked:false,operation:''};
+  const run={id:'failed',state:'FAILED',simulation:false,environmentId:'env',commits:[{hash:'done',state:'APPLIED'},{hash:'pending',state:'PENDING'}]};
+  const api=async (url,options)=>{calls.push([url,options]);return url.endsWith('/remaining')?plan:repository;};
+  assert.deepEqual(await recoverIndividualSelection(run,api),{plan,repository,hashes:['pending']});
+  assert.deepEqual(calls.map(([url])=>url),['/runs/failed/remaining','/repositories/open']);
+  await assert.rejects(()=>recoverIndividualSelection({...run,simulation:true},api),/aplicação com falha/);
+  await assert.rejects(()=>recoverIndividualSelection(run,async url=>url.endsWith('/remaining')?plan:{...repository,head:'changed'}),/repositório mudou/);
+});

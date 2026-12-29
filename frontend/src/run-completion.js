@@ -43,3 +43,17 @@ export function sendConfirmedPush(offer, api = request) {
 export function selectionRunPath(planId,{simulation=false,combined=false}={}) {
   return '/plans/'+encodeURIComponent(planId)+(!simulation&&combined?'/combined-runs':'/runs');
 }
+
+export async function recoverIndividualSelection(run, api = request) {
+  if (!run || run.simulation || run.state !== 'FAILED') throw new Error('Selecione uma aplicação com falha.');
+  const [plan, repository] = await Promise.all([
+    api('/runs/'+encodeURIComponent(run.id)+'/remaining', {method:'POST'}),
+    api('/repositories/open', {method:'POST',body:{environmentId:run.environmentId}})
+  ]);
+  const pending = new Set(run.commits.filter(commit => !['APPLIED','PRESENT','EQUIVALENT'].includes(commit.state)).map(commit => commit.hash));
+  const hashes = plan.commits.filter(commit => pending.has(commit.hash)).map(commit => commit.hash);
+  if (!hashes.length) throw new Error('Esta execução não possui commits pendentes.');
+  if (repository.currentBranch !== plan.targetBranch || repository.head !== plan.targetHead || repository.dirtyTracked || repository.operation)
+    throw new Error('O repositório mudou ou possui uma operação pendente. Confira o estado antes de aplicar.');
+  return {plan, repository, hashes};
+}

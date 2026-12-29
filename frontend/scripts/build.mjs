@@ -2,6 +2,7 @@ import {build} from 'esbuild';
 import {mkdir, copyFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
+import {versionAssets} from './version-assets.mjs';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const options = {
@@ -27,5 +28,6 @@ export async function prepare() {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   await prepare();
   await build(options);
+  await versionAssets(path.join(root, 'dist'));
 }
 
